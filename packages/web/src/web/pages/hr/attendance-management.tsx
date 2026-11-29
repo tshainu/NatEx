@@ -46,28 +46,44 @@ function monthlyPdfBlob(employee: { employeeCode: string; fullName: string; bran
   const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   const byDay = new Map(rows.map((row) => [row.attendance.workDate, row.attendance]));
   const time = (value: string | Date | null) => value ? new Date(value).toLocaleTimeString("en-LK", { hour: "2-digit", minute: "2-digit", hour12: true }) : "";
-  const commands: string[] = ["BT", "/F1 15 Tf", "50 805 Td", `(NATEX : TIME SHEET) Tj`, "/F1 9 Tf", "0 -24 Td", ` (Staff Name: ${pdfEscape(employee.fullName)}   Supervisor: ____________________) Tj`, "0 -15 Td", ` (Hub/Branch: ${pdfEscape(branchLabel)}   Status: Active) Tj`, "0 -15 Td", ` (Month: ${pdfEscape(month)}) Tj`, "ET", "0.5 w", "50 726 m 545 726 l S"];
-  const cols = [50, 92, 154, 216, 278, 356, 438, 545];
-  const headers = ["Date", "In time", "Out time", "Total hors", "Over time hours", "Remark", "Signature"];
-  commands.push("BT", "/F1 7 Tf", "60 714 Td");
-  headers.forEach((header, index) => commands.push(`${index ? `${cols[index] - 60} 0 Td` : ""} (${pdfEscape(header)}) Tj`));
-  commands.push("ET", "50 706 m 545 706 l S");
+  const pageWidth = 842;
+  const pageHeight = 595;
+  const left = 36;
+  const right = 806;
+  const tableTop = 462;
+  const headerHeight = 24;
+  const rowHeight = 12.6;
+  const columns = [left, 78, 166, 254, 346, 438, 678, right];
+  const headers = ["Date", "In time", "Out time", "Total hours", "OT hours", "Remark", "Signature"];
+  const commands: string[] = [
+    "q", "0.08 0.16 0.26 rg", `${left} 500 ${right - left} 58 re f`, "Q",
+    "BT", "/F2 21 Tf", "0.98 0.99 1 rg", "52 535 Td", "(NATEX) Tj", "/F1 9 Tf", "0.78 0.86 0.92 rg", "0 -17 Td", "(MONTHLY STAFF TIMESHEET) Tj", "ET",
+    "BT", "/F1 9 Tf", "0.15 0.19 0.24 rg", "52 485 Td", `(Staff: ${pdfEscape(employee.fullName)}) Tj`, "250 0 Td", `(Employee ID: ${pdfEscape(employee.employeeCode)}) Tj`, "ET",
+    "BT", "/F1 9 Tf", "0.15 0.19 0.24 rg", "52 469 Td", `(Hub / Branch: ${pdfEscape(branchLabel)}) Tj`, "250 0 Td", `(Month: ${pdfEscape(month)}) Tj`, "ET",
+    "q", "0.08 0.16 0.26 rg", `${left} ${tableTop - headerHeight} ${right - left} ${headerHeight} re f`, "Q",
+    "BT", "/F2 7 Tf", "1 1 1 rg", `${columns[0] + 8} ${tableTop - 16} Td`, `(${headers[0]}) Tj`,
+  ];
+  headers.slice(1).forEach((header, index) => commands.push(`${columns[index + 1] - columns[index]} 0 Td`, `(${pdfEscape(header)}) Tj`));
+  commands.push("ET", "0.35 w");
   for (let day = 1; day <= days; day += 1) {
-    const y = 694 - (day - 1) * 19;
+    const yTop = tableTop - headerHeight - (day - 1) * rowHeight;
+    const y = yTop - rowHeight;
     const date = `${month}-${String(day).padStart(2, "0")}`;
     const row = byDay.get(date);
     const regular = row?.regularMinutes ? formatHoursMinutes(row.regularMinutes) : "";
     const overtime = row?.overtimeMinutes ? formatHoursMinutes(row.overtimeMinutes) : "";
     const values = [String(day), time(row?.clockInAt ?? null), time(row?.clockOutAt ?? null), regular, overtime, row?.note ?? "", ""];
-    commands.push(`${cols[0]} ${y} m 545 ${y} l S`, "BT", "/F1 7 Tf", `${cols[0] + 4} ${y - 13} Td`);
-    values.forEach((value, index) => commands.push(`${index ? `${cols[index] - cols[index - 1]} 0 Td` : ""} (${pdfEscape(value.slice(0, index === 5 ? 22 : 18))}) Tj`));
+    if (day % 2 === 0) { commands.push("q", "0.95 0.97 0.98 rg", `${left} ${y} ${right - left} ${rowHeight} re f`, "Q"); }
+    commands.push("0.78 0.82 0.86 RG", `${left} ${y} m ${right} ${y} l S`, "BT", "/F1 6.7 Tf", "0.15 0.19 0.24 rg", `${columns[0] + 8} ${y + 3.5} Td`, `(${pdfEscape(values[0])}) Tj`);
+    values.slice(1).forEach((value, index) => commands.push(`${columns[index + 1] - columns[index]} 0 Td`, `(${pdfEscape(value.slice(0, index === 4 ? 38 : 18))}) Tj`));
     commands.push("ET");
   }
-  const bottom = 694 - days * 19;
-  cols.forEach((x) => commands.push(`${x} ${bottom} m ${x} 726 l S`));
-  commands.push(`50 ${bottom} m 545 ${bottom} l S`);
+  const bottom = tableTop - headerHeight - days * rowHeight;
+  commands.push("0.55 0.60 0.66 RG", `${left} ${bottom} m ${right} ${bottom} l S`);
+  columns.forEach((x) => commands.push(`${x} ${bottom} m ${x} ${tableTop} l S`));
+  commands.push("BT", "/F1 7 Tf", "0.40 0.45 0.50 rg", `${left} ${bottom - 16} Td`, "(Prepared by NatEx HR  |  Attendance records remain subject to HR approval) Tj", "ET");
   const stream = commands.join("\n");
-  const objects = [`<< /Type /Catalog /Pages 2 0 R >>`, `<< /Type /Pages /Kids [3 0 R] /Count 1 >>`, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`];
+  const objects = [`<< /Type /Catalog /Pages 2 0 R >>`, `<< /Type /Pages /Kids [3 0 R] /Count 1 >>`, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>`, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`];
   let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
   objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
   const xref = pdf.length; pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n `).join("\n")}\ntrailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
