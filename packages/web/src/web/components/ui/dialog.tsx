@@ -13,6 +13,7 @@ function Dialog({
   children,
   footer,
   className,
+  bodyClassName,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -21,6 +22,7 @@ function Dialog({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
+  bodyClassName?: string;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -56,7 +58,7 @@ function Dialog({
             </DialogPrimitive.Close>
           </div>
           {children ? (
-            <div className="natex-scroll max-h-[70vh] overflow-y-auto px-5 py-4">
+            <div className={cn("natex-scroll max-h-[70vh] overflow-y-auto px-5 py-4", bodyClassName)}>
               {children}
             </div>
           ) : null}

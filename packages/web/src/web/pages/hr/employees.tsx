@@ -320,8 +320,8 @@ export default function HrEmployees() {
         </div>
       </Card>
 
-      <Dialog open={employeeFormOpen} onOpenChange={(open) => { if (!open) { setEmployeeFormOpen(false); setEditingId(null); setForm(emptyForm()); setInitialPackageId(""); } }} title={editingId ? "Edit employee" : "Enrol new employee"} description="Employee records are separate from NatEx official-user logins and Merchant portal users. Complete each outlined section before saving." className="w-[1120px] max-h-[88vh]">
-        <form className="space-y-5" onSubmit={submit}>
+      <Dialog open={employeeFormOpen} onOpenChange={(open) => { if (!open) { setEmployeeFormOpen(false); setEditingId(null); setForm(emptyForm()); setInitialPackageId(""); } }} title={editingId ? "Edit employee" : "Enrol new employee"} description="Employee records are separate from NatEx official-user logins and Merchant portal users. Complete each outlined section before saving." className="w-[1120px] max-h-[96vh]" bodyClassName="max-h-[84vh]">
+        <form className="space-y-5 pb-2" onSubmit={submit}>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-transparent bg-brand/[0.04] px-4 py-3" style={{ background: "linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box, linear-gradient(120deg, #16a085, #2ecc71, #f1c40f) border-box" }}>
             <div><p className="text-sm font-semibold text-foreground">{editingId ? "Employee profile" : "New employee profile"}</p><p className="mt-0.5 text-xs text-muted-foreground">Required fields are marked by the browser. You can complete salary assignment later.</p></div>
             {editingId ? <div className="rounded-lg border border-brand/20 bg-background px-3 py-2 text-right"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Employee number</p><p className="font-mono text-sm font-semibold text-brand">{employees.data?.find((employee) => employee.id === editingId)?.employeeCode ?? "—"}</p></div> : <span className="text-xs text-muted-foreground">Number assigned automatically on save</span>}
