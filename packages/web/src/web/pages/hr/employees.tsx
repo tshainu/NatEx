@@ -327,7 +327,7 @@ export default function HrEmployees() {
             {editingId ? <div className="rounded-lg border border-brand/20 bg-background px-3 py-2 text-right"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Employee number</p><p className="font-mono text-sm font-semibold text-brand">{employees.data?.find((employee) => employee.id === editingId)?.employeeCode ?? "—"}</p></div> : <span className="text-xs text-muted-foreground">Number assigned automatically on save</span>}
           </div>
 
-          <section className="rounded-2xl border-2 border-transparent bg-background p-4 shadow-sm md:p-5" style={{ background: "linear-gradient(hsl(var(--background)), hsl(var(--background))) padding-box, linear-gradient(135deg, #16a085, #3498db, #8e44ad) border-box" }}>
+          <section className="rounded-2xl border-2 bg-background p-4 shadow-sm md:p-5" style={{ borderColor: "#16a085" }}>
             <div className="mb-4 flex items-start gap-3"><span className="flex size-8 items-center justify-center rounded-lg bg-brand/10 text-sm font-bold text-brand">01</span><div><h3 className="text-sm font-semibold">Personal and contact details</h3><p className="mt-0.5 text-xs text-muted-foreground">Basic identity and official account information.</p></div></div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Field label="Full name"><Input required maxLength={160} value={form.fullName} onChange={(e) => setField("fullName", e.target.value)} /></Field>
@@ -341,7 +341,7 @@ export default function HrEmployees() {
             </div>
           </section>
 
-          <section className="rounded-2xl border-2 border-transparent bg-background p-4 shadow-sm md:p-5" style={{ background: "linear-gradient(hsl(var(--background)), hsl(var(--background))) padding-box, linear-gradient(135deg, #e67e22, #e74c3c, #9b59b6) border-box" }}>
+          <section className="rounded-2xl border-2 bg-background p-4 shadow-sm md:p-5" style={{ borderColor: "#e67e22" }}>
             <div className="mb-4 flex items-start gap-3"><span className="flex size-8 items-center justify-center rounded-lg bg-brand/10 text-sm font-bold text-brand">02</span><div><h3 className="text-sm font-semibold">Employment assignment</h3><p className="mt-0.5 text-xs text-muted-foreground">Where this employee works and what they do.</p></div></div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Field label="Branch / hub"><select required className={HR_CONTROL_CLASS} value={form.branchId} onChange={(e) => setField("branchId", e.target.value)}><option value="">Select branch or hub</option>{(branches.data ?? []).filter((branch) => branch.status === "active" || branch.id === form.branchId).map((branch) => <option key={branch.id} value={branch.id}>{branch.name} · {branch.type}{branch.status === "active" ? "" : " · inactive"}</option>)}</select></Field>
@@ -354,7 +354,7 @@ export default function HrEmployees() {
             </div>
           </section>
 
-          <section className="rounded-2xl border-2 border-transparent bg-background p-4 shadow-sm md:p-5" style={{ background: "linear-gradient(hsl(var(--background)), hsl(var(--background))) padding-box, linear-gradient(135deg, #2980b9, #16a085, #27ae60) border-box" }}>
+          <section className="rounded-2xl border-2 bg-background p-4 shadow-sm md:p-5" style={{ borderColor: "#2980b9" }}>
             <div className="mb-4 flex items-start gap-3"><span className="flex size-8 items-center justify-center rounded-lg bg-brand/10 text-sm font-bold text-brand">03</span><div><h3 className="text-sm font-semibold">Compliance and payroll</h3><p className="mt-0.5 text-xs text-muted-foreground">Statutory identifiers, overtime, and salary setup.</p></div></div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Field label="EPF member number"><Input maxLength={50} value={form.epfNumber} onChange={(e) => setField("epfNumber", e.target.value)} /></Field>
@@ -368,7 +368,7 @@ export default function HrEmployees() {
             {!editingId && initialPackage ? <div className="mt-4 rounded-xl border border-brand/25 bg-brand/5 p-3 text-xs"><p className="font-semibold">{initialPackage.code} · {initialPackage.name}</p><p className="mt-1 text-muted-foreground">Base: LKR {centsToLkr(initialPackage.basePayCents)} per {initialPackage.payBasis} · {initialPackage.items.length} recurring component(s).</p></div> : null}
           </section>
 
-          <section className="rounded-2xl border-2 border-transparent bg-background p-4 shadow-sm md:p-5" style={{ background: "linear-gradient(hsl(var(--background)), hsl(var(--background))) padding-box, linear-gradient(135deg, #8e44ad, #d35400, #f39c12) border-box" }}>
+          <section className="rounded-2xl border-2 bg-background p-4 shadow-sm md:p-5" style={{ borderColor: "#8e44ad" }}>
             <div className="mb-4 flex items-start gap-3"><span className="flex size-8 items-center justify-center rounded-lg bg-brand/10 text-sm font-bold text-brand">04</span><div><h3 className="text-sm font-semibold">Address details</h3><p className="mt-0.5 text-xs text-muted-foreground">Keep the registered address and current living address accurate for HR records.</p></div></div>
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Permanent address" hint="Long-term or registered home address."><Textarea value={form.permanentAddress} onChange={(e) => { setField("permanentAddress", e.target.value); if (form.sameAsPermanent) setField("currentAddress", e.target.value); }} maxLength={500} /></Field>
