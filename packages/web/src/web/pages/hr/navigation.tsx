@@ -4,7 +4,7 @@ import { useAuth } from "@/components/auth-provider";
 const HR_SECTIONS = [
   { label: "Dashboard", href: "/hr/dashboard" },
   { label: "Employees", href: "/hr/employees" },
-  { label: "Attendance", href: "/hr/attendance" },
+  { label: "Attendance management", href: "/hr/attendance" },
   { label: "Leave", href: "/hr/leave" },
   { label: "Calendar & payout", href: "/hr/calendar" },
   { label: "Salary operations", href: "/hr/payroll" },

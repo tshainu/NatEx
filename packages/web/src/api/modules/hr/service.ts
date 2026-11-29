@@ -15,7 +15,7 @@ import { errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { nextEmployeeCode } from "./employee-number";
 import * as identity from "../identity/service";
-import { isValidIsoDate } from "./validation";
+import { isValidIsoDate, deriveSriLankanNicDateOfBirth } from "./validation";
 import { applicableHoliday } from "./holiday";
 
 export type EmployeeRow = typeof hrEmployee.$inferSelect;
@@ -27,7 +27,8 @@ type HrExecutor = typeof db | DbTransaction;
 export interface EmployeeInput {
   fullName: string;
   identityUserId?: string | null;
-  nationalId?: string | null;
+	nationalId?: string | null;
+	dateOfBirth?: string | null;
   phone?: string | null;
   email?: string | null;
   address?: string | null;
@@ -114,9 +115,11 @@ export async function getEmployee(employeeId: string, executor: HrExecutor = db)
 }
 
 export async function createEmployee(input: EmployeeInput, actor: Principal): Promise<EmployeeRow> {
-  const identityUserId = input.identityUserId?.trim() || null;
+	const identityUserId = input.identityUserId?.trim() || null;
   await assertLinkableOfficialStaff(identityUserId);
-  if (!isValidIsoDate(input.joinedOn)) errors.badRequest("Employee start date must be a real calendar date in YYYY-MM-DD format.");
+	if (!isValidIsoDate(input.joinedOn)) errors.badRequest("Employee start date must be a real calendar date in YYYY-MM-DD format.");
+	const derivedDob = input.nationalId ? deriveSriLankanNicDateOfBirth(input.nationalId) : null;
+	if (input.dateOfBirth && !isValidIsoDate(input.dateOfBirth)) errors.badRequest("Date of birth must be a real calendar date in YYYY-MM-DD format.");
   validateMoney(input.overtimeMultiplierBps, "Overtime multiplier");
   if (input.overtimeDivisorMinutes < 1 || !Number.isSafeInteger(input.overtimeDivisorMinutes)) {
     errors.badRequest("Overtime divisor must be a positive number of minutes.");
@@ -128,7 +131,8 @@ export async function createEmployee(input: EmployeeInput, actor: Principal): Pr
   const values = {
     fullName: input.fullName.trim(),
     identityUserId,
-    nationalId: input.nationalId?.trim() || null,
+	    nationalId: input.nationalId?.trim() || null,
+	    dateOfBirth: input.dateOfBirth || derivedDob,
     phone: input.phone?.trim() || null,
     email: input.email?.trim() || null,
     address: input.currentAddress?.trim() || input.address?.trim() || input.permanentAddress?.trim() || null,
@@ -184,7 +188,13 @@ async function updateEmployeeWithExecutor(employeeId: string, patch: EmployeePat
   const set: Partial<typeof hrEmployee.$inferInsert> = { updatedBy: actor.userId, updatedAt: new Date() };
   if (patch.fullName !== undefined) set.fullName = patch.fullName.trim();
   if (patch.identityUserId !== undefined) set.identityUserId = patch.identityUserId?.trim() || null;
-  if (patch.nationalId !== undefined) set.nationalId = patch.nationalId?.trim() || null;
+	if (patch.nationalId !== undefined) set.nationalId = patch.nationalId?.trim() || null;
+	if (patch.dateOfBirth !== undefined || patch.nationalId !== undefined) {
+	  const derivedDob = patch.nationalId ? deriveSriLankanNicDateOfBirth(patch.nationalId) : null;
+	  const dateOfBirth = patch.dateOfBirth ?? derivedDob ?? before.dateOfBirth;
+	  if (dateOfBirth !== null && !isValidIsoDate(dateOfBirth)) errors.badRequest("Date of birth must be a real calendar date in YYYY-MM-DD format.");
+	  set.dateOfBirth = dateOfBirth;
+	}
   if (patch.phone !== undefined) set.phone = patch.phone?.trim() || null;
   if (patch.email !== undefined) set.email = patch.email?.trim() || null;
   if (patch.address !== undefined) set.address = patch.address?.trim() || null;

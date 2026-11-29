@@ -10,7 +10,7 @@ import { EmployeeDocuments } from "./employee-documents";
 import { ExportableTable } from "@/components/natex/exportable-table";
 
 type Employee = {
-  id: string; employeeCode: string; fullName: string; nationalId: string | null; phone: string | null;
+  id: string; employeeCode: string; fullName: string; nationalId: string | null; dateOfBirth: string | null; phone: string | null;
   email: string | null; address: string | null; permanentAddress: string | null; currentAddress: string | null; branchId: string; department: string; jobTitle: string;
   employmentType: string; joinedOn: string; endedOn: string | null; status: string; epfNumber: string | null;
   tin: string | null; primaryEmployment: boolean; overtimePolicy: string;
@@ -57,7 +57,7 @@ export function EmployeeDetails({ employee, branchName, packages, initialSection
   });
 
   return (
-    <Card title={`${employee.employeeCode} · ${employee.fullName}`} description={`${employee.department} · ${employee.jobTitle}`} actions={<Button size="sm" variant="ghost" onClick={onClose}>Close record</Button>}>
+    <Card className="border-2 border-brand/40 shadow-lg" title={`${employee.employeeCode} · ${employee.fullName}`} description={`${employee.department} · ${employee.jobTitle}`} actions={<Button size="sm" variant="ghost" onClick={onClose}>Close record</Button>}>
       {notice ? <SuccessNote>{notice}</SuccessNote> : null}
       {assign.error ? <ErrorNote>{apiMessage(assign.error, "The salary package could not be assigned.")}</ErrorNote> : null}
       <div role="tablist" aria-label={`Employee record sections for ${employee.employeeCode}`} className="mb-4 flex gap-1 overflow-x-auto border-b border-border">
@@ -77,6 +77,7 @@ export function EmployeeDetails({ employee, branchName, packages, initialSection
         <KeyValue label="Permanent address">{employee.permanentAddress ?? employee.address ?? "—"}</KeyValue>
         <KeyValue label="Current living address">{employee.currentAddress ?? employee.address ?? "—"}</KeyValue>
         <KeyValue label="National ID">{employee.nationalId ?? "—"}</KeyValue>
+        <KeyValue label="D.O.B">{employee.dateOfBirth ?? "—"}</KeyValue>
         <KeyValue label="EPF member number">{employee.epfNumber ?? "—"}</KeyValue>
         <KeyValue label="TIN">{employee.tin ?? "—"}</KeyValue>
         <KeyValue label="Overtime policy">{employee.overtimePolicy.replaceAll("_", " ")}</KeyValue>

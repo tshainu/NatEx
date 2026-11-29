@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Card, ErrorNote, Page } from "@/components/natex/page";
-import { CategoryBars, DailyBars } from "@/components/natex/charts";
+import { CategoryBars, DailyArea, DailyBars } from "@/components/natex/charts";
 import { centsToLkr, currentMonthRange, todayInColombo } from "./shared";
 import { HrNavigation } from "./navigation";
 import { ExportableTable } from "@/components/natex/exportable-table";
@@ -122,8 +122,13 @@ export default function HrDashboard() {
       <HrNavigation />
       {loadError ? <ErrorNote>Some dashboard figures could not be loaded. Open the corresponding HR section for details.</ErrorNote> : null}
 
-      <Card title="Dashboard filters" description="Use one location and department scope to review the same workforce slice across attendance, leave, payroll readiness, and exceptions.">
+      <div className="rounded-lg border-2 border-transparent p-[1px]" style={{ background: "linear-gradient(120deg, #16a085, #3498db, #8e44ad, #f39c12)" }}>
+        <Card className="border-0" title="Dashboard filters" description="Use one location and department scope to review the same workforce slice across attendance, leave, payroll readiness, and exceptions.">
         <div className="grid gap-3 md:grid-cols-5"><Field label="Period"><select className="h-9 rounded-md border border-input bg-background px-3 text-[13px]" value={range} onChange={(event) => setRange(event.target.value)}><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option></select></Field><Field label="Hub"><select className="h-9 rounded-md border border-input bg-background px-3 text-[13px]" value={hubId} onChange={(event) => { setHubId(event.target.value); setBranchId(""); }}><option value="">All hubs</option>{hubs.map((hub) => <option key={hub.id} value={hub.id}>{hub.code} · {hub.name}</option>)}</select></Field><Field label="Branch"><select className="h-9 rounded-md border border-input bg-background px-3 text-[13px]" value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">All branches</option>{visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}</select></Field><Field label="Department"><select className="h-9 rounded-md border border-input bg-background px-3 text-[13px]" value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">All departments</option>{departments.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>{range === "custom" ? <div className="grid grid-cols-2 gap-2"><Field label="From"><Input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} /></Field><Field label="To"><Input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} /></Field></div> : <div className="flex items-end"><span className="flex h-9 items-center gap-2 text-[12px] text-muted-foreground"><Filter className="size-3.5" /> {fromDate} → {toDate}</span></div>}</div>
+        </Card>
+      </div>
+      <Card className="border-2 border-transparent" title="Attendance by day" description="Number of staff with attendance records in the selected period and workforce scope.">
+        <DailyArea data={attendanceByDate.map((point) => ({ date: point.date, staff: point.present + point.absent + point.leave + point.offDuty }))} title="Attendance count by day" series={[{ key: "staff", label: "Staff", colour: "#176B4D" }]} />
       </Card>
 
       <section aria-label="Approval queue" className="grid gap-4 lg:grid-cols-3"><ApprovalCard label="Pending leave" value={leave.isPending ? "—" : pendingLeave.toLocaleString("en-LK")} detail="Requests awaiting HR decision" href="/hr/approvals" tone="text-status-warn" /><ApprovalCard label="Pending attendance" value={pendingAttendance.isPending ? "—" : (pendingAttendance.data?.length ?? 0).toLocaleString("en-LK")} detail="Attendance entries awaiting review" href="/hr/approvals" tone="text-status-warn" /><ApprovalCard label="Submitted payroll" value={runs.isPending ? "—" : submittedRuns.length.toLocaleString("en-LK")} detail="Payroll runs ready for approval" href="/hr/payroll" tone="text-brand" /></section>

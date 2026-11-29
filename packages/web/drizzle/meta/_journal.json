@@ -43,6 +43,13 @@
       "when": 1795763905519,
       "tag": "0005_complex_tempest",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795965826721,
+      "tag": "0006_cold_logan",
+      "breakpoints": true
     }
   ]
 }

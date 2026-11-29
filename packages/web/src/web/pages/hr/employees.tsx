@@ -1,7 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiMessage, orpc } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Card, ErrorNote, Page, SuccessNote } from "@/components/natex/page";
@@ -16,6 +15,7 @@ type EmployeeForm = {
   fullName: string;
   identityUserId: string;
   nationalId: string;
+  dateOfBirth: string;
   phone: string;
   email: string;
   address: string;
@@ -71,6 +71,7 @@ const emptyForm = (): EmployeeForm => ({
   fullName: "",
   identityUserId: "",
   nationalId: "",
+  dateOfBirth: "",
   phone: "",
   email: "",
   address: "",
@@ -94,6 +95,23 @@ const emptyForm = (): EmployeeForm => ({
   salaryEffectiveFrom: todayInColombo(),
 });
 
+function deriveSriLankanNicDob(nic: string): string {
+  const value = nic.trim().toUpperCase();
+  let year = 0;
+  let day = 0;
+  if (/^\d{9}[VX]$/.test(value)) {
+    year = 1900 + Number(value.slice(0, 2));
+    day = Number(value.slice(2, 5));
+  } else if (/^\d{12}$/.test(value)) {
+    year = Number(value.slice(0, 4));
+    day = Number(value.slice(4, 7));
+  } else return "";
+  if (day > 500) day -= 500;
+  if (day < 1 || day > 366) return "";
+  const date = new Date(Date.UTC(year, 0, day));
+  return date.getUTCFullYear() === year ? date.toISOString().slice(0, 10) : "";
+}
+
 function salaryChangeDate(joinedOn: string): string {
   const monthStart = `${todayInColombo().slice(0, 7)}-01`;
   return joinedOn > monthStart ? joinedOn : monthStart;
@@ -102,7 +120,7 @@ function salaryChangeDate(joinedOn: string): string {
 export default function HrEmployees() {
   const queryClient = useQueryClient();
   const [q, setQ] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("all");
+  const [branchFilter, setBranchFilter] = React.useState("all");
   const [form, setForm] = React.useState<EmployeeForm>(emptyForm);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = React.useState<string | null>(null);
@@ -111,7 +129,7 @@ export default function HrEmployees() {
   const [detailSection, setDetailSection] = React.useState<"profile" | "documents" | "attendance" | "leave" | "salary">("profile");
   const [note, setNote] = React.useState<string | null>(null);
 
-  const employees = useQuery({ ...orpc.hr.employees.queryOptions({ input: { q: q || undefined, status: statusFilter === "all" ? undefined : statusFilter as "active" | "inactive", limit: 500 } }) });
+  const employees = useQuery({ ...orpc.hr.employees.queryOptions({ input: { q: q || undefined, status: undefined, limit: 500 } }) });
   const branches = useQuery({ ...orpc.hr.branchOptions.queryOptions() });
   const staffAccounts = useQuery({ ...orpc.hr.staffOptions.queryOptions() });
   const packages = useQuery({ ...orpc.hr.salaryPackages.queryOptions() });
@@ -147,6 +165,7 @@ export default function HrEmployees() {
       fullName: employee.fullName,
       identityUserId: employee.identityUserId ?? "",
       nationalId: employee.nationalId ?? "",
+      dateOfBirth: employee.dateOfBirth ?? "",
       phone: employee.phone ?? "",
       email: employee.email ?? "",
       address: employee.address ?? "",
@@ -189,6 +208,7 @@ export default function HrEmployees() {
       fullName: form.fullName.trim(),
       identityUserId: form.identityUserId || null,
       nationalId: form.nationalId || null,
+      dateOfBirth: form.dateOfBirth || null,
       phone: form.phone || null,
       email: form.email || null,
       address: (form.currentAddress || form.permanentAddress || form.address) || null,
@@ -276,25 +296,21 @@ export default function HrEmployees() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-3">
           <Input className="max-w-sm" placeholder="Search code, name, department" value={q} onChange={(e) => setQ(e.target.value)} />
-            <select className={HR_CONTROL_CLASS + " max-w-[180px]"} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
-            </select>
+            <select className={HR_CONTROL_CLASS + " max-w-[220px]"} value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)}><option value="all">All hubs / branches</option>{(branches.data ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
           </div>
           <Button onClick={() => { setEditingId(null); setForm(emptyForm()); setInitialPackageId(""); setNote(null); setEmployeeFormOpen(true); }}>Enrol New Employee</Button>
         </div>
         <div className="overflow-x-auto">
           <ExportableTable filename="natex-employees.csv" className="w-full min-w-[880px] text-left text-[13px]">
-            <thead><tr className="border-b text-[11px] uppercase text-muted-foreground"><th className="p-2">Code</th><th className="p-2">Employee</th><th className="p-2">Official staff account</th><th className="p-2">Branch</th><th className="p-2">Department / title</th><th className="p-2">EPF</th><th className="p-2">Status</th><th className="p-2">Action</th></tr></thead>
+            <thead><tr className="border-b text-[11px] uppercase text-muted-foreground"><th className="p-2">Code</th><th className="p-2">Employee</th><th className="p-2">Account Manager</th><th className="p-2">Branch</th><th className="p-2">Department / title</th><th className="p-2">Action</th></tr></thead>
             <tbody>
-              {(employees.data ?? []).map((employee) => (
+              {(employees.data ?? []).filter((employee) => branchFilter === "all" || employee.branchId === branchFilter).map((employee) => (
                 <tr key={employee.id} className="border-b border-border/60 hover:bg-muted/40">
                   <td className="p-2 font-mono">{employee.employeeCode}</td>
                   <td className="p-2 font-medium">{employee.fullName}</td>
                   <td className="p-2">{staffAccounts.data?.find((account) => account.id === employee.identityUserId)?.name ?? (employee.identityUserId ? "Linked account" : "—")}</td>
                   <td className="p-2">{(branches.data ?? []).find((b) => b.id === employee.branchId)?.name ?? employee.branchId}</td>
                   <td className="p-2">{employee.department}<span className="block text-[11px] text-muted-foreground">{employee.jobTitle}</span></td>
-                  <td className="p-2 font-mono">{employee.epfNumber ?? "—"}</td>
-                  <td className="p-2"><Badge variant={employee.status === "active" ? "good" : "outline"}>{employee.status}</Badge></td>
                   <td className="p-2"><div className="flex gap-1"><Button size="sm" variant="outline" aria-label={`View HR record for ${employee.employeeCode}`} onClick={() => { setSelectedEmployeeId(employee.id); setDetailSection("profile"); setNote(null); }}>View record</Button><Button size="sm" variant="ghost" aria-label={`Edit HR record for ${employee.employeeCode}`} onClick={() => editEmployee(employee)}>Edit</Button></div></td>
                 </tr>
               ))}
@@ -304,7 +320,7 @@ export default function HrEmployees() {
         </div>
       </Card>
 
-      <Dialog open={employeeFormOpen} onOpenChange={(open) => { if (!open) { setEmployeeFormOpen(false); setEditingId(null); setForm(emptyForm()); setInitialPackageId(""); } }} title={editingId ? "Edit employee" : "Enrol new employee"} description="Employee records are separate from NatEx official-user logins and Merchant portal users. Complete each outlined section before saving." className="w-[1120px]">
+      <Dialog open={employeeFormOpen} onOpenChange={(open) => { if (!open) { setEmployeeFormOpen(false); setEditingId(null); setForm(emptyForm()); setInitialPackageId(""); } }} title={editingId ? "Edit employee" : "Enrol new employee"} description="Employee records are separate from NatEx official-user logins and Merchant portal users. Complete each outlined section before saving." className="w-[1120px] max-h-[88vh]">
         <form className="space-y-5" onSubmit={submit}>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-transparent bg-brand/[0.04] px-4 py-3" style={{ background: "linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box, linear-gradient(120deg, #16a085, #2ecc71, #f1c40f) border-box" }}>
             <div><p className="text-sm font-semibold text-foreground">{editingId ? "Employee profile" : "New employee profile"}</p><p className="mt-0.5 text-xs text-muted-foreground">Required fields are marked by the browser. You can complete salary assignment later.</p></div>
@@ -315,7 +331,8 @@ export default function HrEmployees() {
             <div className="mb-4 flex items-start gap-3"><span className="flex size-8 items-center justify-center rounded-lg bg-brand/10 text-sm font-bold text-brand">01</span><div><h3 className="text-sm font-semibold">Personal and contact details</h3><p className="mt-0.5 text-xs text-muted-foreground">Basic identity and official account information.</p></div></div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Field label="Full name"><Input required maxLength={160} value={form.fullName} onChange={(e) => setField("fullName", e.target.value)} /></Field>
-              <Field label="National ID"><Input maxLength={40} value={form.nationalId} onChange={(e) => setField("nationalId", e.target.value)} /></Field>
+              <Field label="National ID"><Input maxLength={40} value={form.nationalId} onChange={(e) => { const nationalId = e.target.value; setField("nationalId", nationalId); const dob = deriveSriLankanNicDob(nationalId); if (dob) setField("dateOfBirth", dob); }} /></Field>
+              <Field label="D.O.B" hint="Derived automatically from a valid Sri Lankan NIC."><Input type="date" value={form.dateOfBirth} readOnly /></Field>
               <Field label="Phone"><Input maxLength={30} value={form.phone} onChange={(e) => setField("phone", e.target.value)} /></Field>
               <Field label="Email"><Input type="email" maxLength={200} value={form.email} onChange={(e) => setField("email", e.target.value)} /></Field>
               <Field label="Official courier-staff login" className="md:col-span-2" hint="Optional. Link this HR record to an active official staff account. Merchant portal users are excluded.">

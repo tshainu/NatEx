@@ -46,7 +46,7 @@ const OPS: PortalConfig = {
     // deliberately NOT in TRANSPORT_NAV below, because sync.conflict* are
     // opsProc routes and a transport clerk is refused them server-side.
     { label: "Sync conflicts", to: "/ops/sync-conflicts" },
-    { label: "Attendance sheet", to: "/ops/attendance" },
+    { label: "Attendance management", to: "/ops/attendance" },
   ],
 };
 
@@ -157,7 +157,7 @@ const HR: PortalConfig = {
   home: "/hr/dashboard",
   nav: [
     { label: "Dashboard", to: "/hr/dashboard" },
-    { label: "Attendance sheet", to: "/hr/attendance" },
+    { label: "Attendance management", to: "/hr/attendance" },
     { label: "Employees", to: "/hr/employees" },
     { label: "Salary operations", to: "/hr/payroll" },
     { label: "Payslips", to: "/hr/payslips" },

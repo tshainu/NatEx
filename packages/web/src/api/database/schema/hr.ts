@@ -14,9 +14,10 @@ export const hrEmployee = sqliteTable(
     employeeCode: text("employee_code").notNull().unique(),
     fullName: text("full_name").notNull(),
     /** Optional link to an official courier-staff login; Merchant users remain separate. */
-    identityUserId: text("identity_user_id").references(() => identityUser.id),
-    nationalId: text("national_id"),
-    phone: text("phone"),
+	    identityUserId: text("identity_user_id").references(() => identityUser.id),
+	    nationalId: text("national_id"),
+	    dateOfBirth: text("date_of_birth"),
+	    phone: text("phone"),
     email: text("email"),
     address: text("address"),
     permanentAddress: text("permanent_address"),

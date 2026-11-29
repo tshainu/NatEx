@@ -1,0 +1,1 @@
+ALTER TABLE `hr_employee` ADD `date_of_birth` text;

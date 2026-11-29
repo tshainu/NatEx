@@ -98,7 +98,7 @@ export async function listNonMarkedAttendance(input: { from: string; to: string;
   if (input.branchId) employeeFilters.push(eq(hrEmployee.branchId, input.branchId));
   if (input.department) employeeFilters.push(eq(hrEmployee.department, input.department));
   if (principal?.role === "ops" && principal.branchId) employeeFilters.push(inArray(hrEmployee.branchId, await operationsBranchScope(principal.branchId)));
-  const employees = await db.select({ id: hrEmployee.id, employeeCode: hrEmployee.employeeCode, employeeName: hrEmployee.fullName, branchId: hrEmployee.branchId, department: hrEmployee.department, joinedOn: hrEmployee.joinedOn }).from(hrEmployee).where(and(...employeeFilters)).orderBy(asc(hrEmployee.employeeCode));
+  const employees = await db.select({ id: hrEmployee.id, employeeCode: hrEmployee.employeeCode, employeeName: hrEmployee.fullName, branchId: hrEmployee.branchId, department: hrEmployee.department, jobTitle: hrEmployee.jobTitle, joinedOn: hrEmployee.joinedOn }).from(hrEmployee).where(and(...employeeFilters)).orderBy(asc(hrEmployee.employeeCode));
   const marked = await db.select({ employeeId: hrTimesheet.employeeId, workDate: hrTimesheet.workDate }).from(hrTimesheet).where(and(gte(hrTimesheet.workDate, input.from), lte(hrTimesheet.workDate, input.to)));
   const leaves = await db.select({ employeeId: hrLeaveRequest.employeeId, startsOn: hrLeaveRequest.startsOn, endsOn: hrLeaveRequest.endsOn }).from(hrLeaveRequest).where(and(eq(hrLeaveRequest.status, "approved"), lte(hrLeaveRequest.startsOn, input.to), gte(hrLeaveRequest.endsOn, input.from)));
   const markedSet = new Set(marked.map((row) => `${row.employeeId}:${row.workDate}`));

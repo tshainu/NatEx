@@ -51,7 +51,7 @@
     { "path": "/finance/payroll-approvals", "title": "Payroll approvals" },
     { "path": "/hr", "title": "HR and payroll" },
     { "path": "/hr/dashboard", "title": "HR dashboard" },
-    { "path": "/hr/attendance", "title": "Attendance" },
+    { "path": "/hr/attendance", "title": "Attendance management" },
     { "path": "/hr/employees", "title": "Employees" },
     { "path": "/hr/packages", "title": "Salary packages" },
     { "path": "/hr/timesheets", "title": "Timesheets" },
