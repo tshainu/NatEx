@@ -18,6 +18,8 @@ export type ReceiptRecord = {
     awb: string;
     code: string;
     amountCents: number;
+    additionalAmountCents?: number;
+    additionalAmountReason?: string | null;
     payer: string;
     pricingSnapshotJson: string | null;
   };
@@ -66,6 +68,8 @@ export function FreightReceipt({ booking, duplicate = false, branch, receiptCont
     pricing = null;
   }
   const discountCents = pricing?.discountCents ?? 0;
+  const additionalAmountCents = charge.additionalAmountCents ?? 0;
+  const baseChargeCents = Math.max(0, charge.amountCents - additionalAmountCents);
 
   return (
     <>
@@ -106,11 +110,14 @@ export function FreightReceipt({ booking, duplicate = false, branch, receiptCont
             {pricing?.originDistrict && pricing.destinationDistrict ? <tr><td>Districts</td><td className="right">{pricing.originDistrict} → {pricing.destinationDistrict}</td></tr> : null}
             {discountCents > 0 ? (
               <>
-                <tr><td>Rate-card courier charge</td><td className="right">{money(pricing?.totalCents ?? charge.amountCents + discountCents)}</td></tr>
+                <tr><td>Rate-card courier charge</td><td className="right">{money(pricing?.totalCents ?? baseChargeCents + discountCents)}</td></tr>
                 <tr><td>Discount</td><td className="right">−{money(discountCents)}</td></tr>
               </>
             ) : null}
-            <tr><th scope="row" className="text-left font-semibold">{discountCents > 0 ? "Courier charge after discount" : "Courier charge"}</th><td className="right"><strong>{money(charge.amountCents)}</strong></td></tr>
+            <tr><th scope="row" className="text-left font-semibold">{discountCents > 0 ? "Courier charge after discount" : "Courier charge"}</th><td className="right"><strong>{money(baseChargeCents)}</strong></td></tr>
+            {additionalAmountCents > 0 ? <tr><td>Additional handling</td><td className="right">{money(additionalAmountCents)}</td></tr> : null}
+            {charge.additionalAmountReason ? <tr><td>Handling reason</td><td className="right">{charge.additionalAmountReason}</td></tr> : null}
+            <tr><th scope="row" className="text-left font-semibold">Total amount due</th><td className="right"><strong>{money(charge.amountCents)}</strong></td></tr>
             <tr><td>Courier payer</td><td className="right">{charge.payer === "sender" ? "Sender — paid at counter" : receipt ? "Recipient — paid at delivery" : "Recipient — due at delivery"}</td></tr>
             <tr><td>Payment method</td><td className="right">{receipt ? receipt.paymentMethod.replaceAll("_", " ") : "Pay Rider at delivery"}</td></tr>
             {typeof pricing?.cashReceivedCents === "number" ? <tr><td>Cash received</td><td className="right">{money(pricing.cashReceivedCents)}</td></tr> : null}

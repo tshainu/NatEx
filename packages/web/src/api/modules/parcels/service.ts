@@ -296,6 +296,8 @@ export interface EditAtOriginHubInput {
   description?: string | null;
   declaredValueCents: number;
   codAmountCents: number;
+  additionalAmountCents?: number;
+  additionalAmountReason?: string | null;
   originAddress: string;
   originLat?: number | null;
   originLng?: number | null;
@@ -323,6 +325,10 @@ export async function editAtOriginHub(
   }
 
   const row = (await getParcelByAwb(input.awbOrId)) ?? (await getParcelById(input.awbOrId));
+  const additionalAmountCents = input.additionalAmountCents ?? row?.additionalAmountCents ?? 0;
+  const additionalAmountReason = input.additionalAmountReason?.trim() || row?.additionalAmountReason || null;
+  if (!Number.isSafeInteger(additionalAmountCents) || additionalAmountCents < 0) errors.badRequest("Additional amount must be a non-negative integer number of cents.");
+  if (additionalAmountCents > 0 && (!additionalAmountReason || additionalAmountReason.length < 3)) errors.badRequest("A reason is required when an additional amount is entered.");
   if (!row) errors.notFound(`Parcel ${input.awbOrId}`);
   await assertReadable(row!, actor);
   if (row!.status !== "AtOriginHub") {
@@ -349,6 +355,8 @@ export async function editAtOriginHub(
       description: input.description?.trim() || null,
       declaredValueCents: input.declaredValueCents,
       codAmountCents: input.codAmountCents,
+      additionalAmountCents,
+      additionalAmountReason,
       originAddress: input.originAddress.trim(),
       originLat: input.originLat ?? null,
       originLng: input.originLng ?? null,
@@ -1013,6 +1021,8 @@ export interface CreateParcelInput {
   heightCm?: number | null;
   declaredValueCents: number;
   codAmountCents: number;
+  additionalAmountCents?: number;
+  additionalAmountReason?: string | null;
   codIncludesDeliveryCharge?: boolean;
   originAddress: string;
   originLat?: number | null;
@@ -1049,6 +1059,17 @@ export async function createParcel(
   }
   if (!Number.isInteger(input.codAmountCents) || input.codAmountCents < 0) {
     errors.badRequest("COD must be a non-negative integer number of cents.");
+  }
+  const additionalAmountCents = input.additionalAmountCents ?? 0;
+  if (!Number.isSafeInteger(additionalAmountCents) || additionalAmountCents < 0) {
+    errors.badRequest("Additional amount must be a non-negative integer number of cents.");
+  }
+  const additionalAmountReason = input.additionalAmountReason?.trim() || null;
+  if (additionalAmountCents > 0 && (!additionalAmountReason || additionalAmountReason.length < 3)) {
+    errors.badRequest("A reason is required when an additional amount is entered.");
+  }
+  if (additionalAmountCents === 0 && additionalAmountReason) {
+    errors.badRequest("Remove the additional amount reason or enter a positive additional amount.");
   }
   const includesDeliveryCharge = input.codIncludesDeliveryCharge === true;
   const initialStatus = input.initialStatus ?? "Booked";
@@ -1153,6 +1174,8 @@ export async function createParcel(
             heightCm: input.heightCm ?? null,
             declaredValueCents: input.declaredValueCents,
             codAmountCents: actualCodAmountCents,
+            additionalAmountCents,
+            additionalAmountReason,
             codIncludesDeliveryCharge: includesDeliveryCharge,
             deliveryChargeIncludedCents: includedDeliveryChargeCents,
             originAddress: input.originAddress,
@@ -1169,18 +1192,23 @@ export async function createParcel(
           })
           .returning();
         if (!saved) throw new Error("The parcel booking was not saved.");
-        if (includesDeliveryCharge && inclusiveQuote && bookingBranch) {
+        if ((includesDeliveryCharge && inclusiveQuote && bookingBranch) || additionalAmountCents > 0) {
           await createRetailChargeInTransaction(tx, {
             parcelId: saved.id,
             awb,
             branchId: input.branchId,
             branchName: bookingBranch.name,
             payer: "recipient",
-            amountCents: includedDeliveryChargeCents!,
+            amountCents: (includedDeliveryChargeCents ?? 0) + additionalAmountCents,
+            additionalAmountCents,
+            additionalAmountReason,
             pricingSnapshot: {
-              kind: "cod_inclusive_delivery_charge",
+              kind: includesDeliveryCharge ? "cod_inclusive_delivery_charge" : "additional_handling_charge",
+              additionalAmountCents,
+              additionalAmountReason,
               enteredCents: input.codAmountCents,
               actualCodCents: actualCodAmountCents,
+              deliveryChargeCents: includedDeliveryChargeCents ?? 0,
               ...inclusiveQuote,
             },
             senderName: owner!.contactName,
@@ -1282,6 +1310,8 @@ export interface RetailCounterBookingInput {
   paymentMethod?: "cash" | "bank_transfer" | "qr" | "card";
   externalReference?: string | null;
   discountCents?: number;
+  additionalAmountCents?: number;
+  additionalAmountReason?: string | null;
   cashReceivedCents?: number | null;
   consigneeName: string;
   consigneePhone: string;
@@ -1337,6 +1367,17 @@ export async function createRetailCounterBooking(
     if (input.paymentMethod !== "cash" && (input.externalReference?.trim().length ?? 0) < 3) {
       errors.badRequest("Enter the bank, QR or card payment reference.");
     }
+  }
+  const additionalAmountCents = input.additionalAmountCents ?? 0;
+  if (!Number.isSafeInteger(additionalAmountCents) || additionalAmountCents < 0) {
+    errors.badRequest("Additional amount must be a non-negative integer number of cents.");
+  }
+  const additionalAmountReason = input.additionalAmountReason?.trim() || null;
+  if (additionalAmountCents > 0 && (!additionalAmountReason || additionalAmountReason.length < 3)) {
+    errors.badRequest("A reason is required when an additional amount is entered.");
+  }
+  if (additionalAmountCents === 0 && additionalAmountReason) {
+    errors.badRequest("Remove the additional amount reason or enter a positive additional amount.");
   }
   const discountCents = input.discountCents ?? 0;
   if (!Number.isSafeInteger(discountCents) || discountCents < 0) {
@@ -1402,7 +1443,8 @@ export async function createRetailCounterBooking(
     if (discountCents >= priceQuote.totalCents) {
       errors.badRequest("Discount must be less than the rate-card courier charge.");
     }
-    const chargeAmountCents = priceQuote.totalCents - discountCents;
+    const baseChargeCents = priceQuote.totalCents - discountCents;
+    const chargeAmountCents = baseChargeCents + additionalAmountCents;
     const cashReceivedCents = senderPaysCash ? input.cashReceivedCents! : null;
     if (senderPaysCash && cashReceivedCents! < chargeAmountCents) {
       errors.badRequest("Cash received must cover the discounted courier charge.", { amountDueCents: chargeAmountCents });
@@ -1410,6 +1452,9 @@ export async function createRetailCounterBooking(
     const pricingSnapshot = {
       ...priceQuote,
       discountCents,
+      baseChargeCents,
+      additionalAmountCents,
+      additionalAmountReason,
       chargedCents: chargeAmountCents,
       cashReceivedCents,
       changeCents: cashReceivedCents === null ? null : cashReceivedCents - chargeAmountCents,
@@ -1434,6 +1479,8 @@ export async function createRetailCounterBooking(
             description: input.description.trim(),
             declaredValueCents: input.declaredValueCents,
             codAmountCents: 0,
+            additionalAmountCents,
+            additionalAmountReason,
             originAddress: branch!.address,
             originLat: branch!.lat,
             originLng: branch!.lng,
@@ -1461,6 +1508,8 @@ export async function createRetailCounterBooking(
             branchName: branch!.name,
             payer: input.payer,
             amountCents: chargeAmountCents,
+            additionalAmountCents,
+            additionalAmountReason,
             pricingSnapshot,
             senderName: input.senderName,
             senderPhone: input.senderPhone,

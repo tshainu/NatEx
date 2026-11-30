@@ -20,6 +20,8 @@ export interface CounterBookingReceiptData {
   heightCm: number | null;
   declaredValueCents: number;
   codAmountCents: number;
+  additionalAmountCents?: number;
+  additionalAmountReason?: string | null;
   bookedAt?: string | Date | null;
 }
 
@@ -160,6 +162,8 @@ export function renderCounterBookingReceipt(data: CounterBookingReceiptData): st
           ${cell("Dimensions", dimensions(data))}
           ${cell("Declared value", money(data.declaredValueCents))}
           ${cell("COD to collect", data.codAmountCents > 0 ? money(data.codAmountCents) : "Prepaid")}
+          ${(data.additionalAmountCents ?? 0) > 0 ? cell("Additional handling", money(data.additionalAmountCents ?? 0)) : ""}
+          ${data.additionalAmountReason ? cell("Handling reason", data.additionalAmountReason) : ""}
           ${cell("Pickup address", data.originAddress)}
           ${cell("Consignee", data.consigneeName)}
           ${cell("Consignee phone", data.consigneePhone)}

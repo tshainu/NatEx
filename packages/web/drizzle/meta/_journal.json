@@ -50,6 +50,13 @@
       "when": 1795965826721,
       "tag": "0006_cold_logan",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796042133127,
+      "tag": "0007_naive_kingpin",
+      "breakpoints": true
     }
   ]
 }

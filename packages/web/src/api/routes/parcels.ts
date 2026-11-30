@@ -195,6 +195,8 @@ export const create = authedProc
       /** MONEY: integer cents. The API refuses anything else (§9). */
       declaredValueCents: z.number().int().min(0).default(0),
       codAmountCents: z.number().int().min(0).default(0),
+      additionalAmountCents: z.number().int().min(0).default(0),
+      additionalAmountReason: z.string().trim().max(500).nullish(),
       codIncludesDeliveryCharge: z.boolean().default(false),
       originAddress: z.string().min(4),
       originLat: z.number().int().nullish(),
@@ -241,6 +243,8 @@ export const editAtOriginHub = authedProc
       description: z.string().max(500).nullish(),
       declaredValueCents: z.number().int().min(0),
       codAmountCents: z.number().int().min(0),
+      additionalAmountCents: z.number().int().min(0).optional(),
+      additionalAmountReason: z.string().trim().max(500).nullish(),
       originAddress: z.string().min(4),
       originLat: z.number().int().nullish(),
       originLng: z.number().int().nullish(),

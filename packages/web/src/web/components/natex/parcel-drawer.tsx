@@ -32,6 +32,8 @@ interface EditForm {
   description: string;
   declaredValue: string;
   codAmount: string;
+  additionalAmount: string;
+  additionalAmountReason: string;
   originAddress: AddressParts;
   consigneeName: string;
   consigneePhone: string;
@@ -46,6 +48,8 @@ const EMPTY_EDIT: EditForm = {
   description: "",
   declaredValue: "",
   codAmount: "",
+  additionalAmount: "",
+  additionalAmountReason: "",
   originAddress: { ...EMPTY_ADDRESS },
   consigneeName: "",
   consigneePhone: "",
@@ -147,6 +151,8 @@ export function ParcelDrawer({
       description: parcel.description ?? "",
       declaredValue: ((parcel.declaredValueCents ?? 0) / 100).toFixed(2),
       codAmount: (parcel.codAmountCents / 100).toFixed(2),
+      additionalAmount: ((parcel.additionalAmountCents ?? 0) / 100).toFixed(2),
+      additionalAmountReason: parcel.additionalAmountReason ?? "",
       originAddress: addressPartsFromLegacy(parcel.originAddress),
       consigneeName: parcel.consigneeName,
       consigneePhone: parcel.consigneePhone,
@@ -166,6 +172,8 @@ export function ParcelDrawer({
         description: editForm.description.trim() || null,
         declaredValueCents: Math.round(Number(editForm.declaredValue) * 100),
         codAmountCents: Math.round(Number(editForm.codAmount) * 100),
+        additionalAmountCents: Math.round(Number(editForm.additionalAmount) * 100),
+        additionalAmountReason: editForm.additionalAmountReason.trim() || null,
         originAddress: formatAddress(editForm.originAddress),
         originLat: parcel.originLat ?? null,
         originLng: parcel.originLng ?? null,
@@ -192,6 +200,9 @@ export function ParcelDrawer({
     Number(editForm.declaredValue) >= 0 &&
     Number.isFinite(Number(editForm.codAmount)) &&
     Number(editForm.codAmount) >= 0 &&
+    Number.isFinite(Number(editForm.additionalAmount)) &&
+    Number(editForm.additionalAmount) >= 0 &&
+    (Number(editForm.additionalAmount) === 0 || editForm.additionalAmountReason.trim().length >= 3) &&
     isCompleteAddress(editForm.originAddress) &&
     editForm.consigneeName.trim().length >= 2 &&
     editForm.consigneePhone.trim().length >= 9 &&
@@ -217,8 +228,10 @@ export function ParcelDrawer({
         weightGrams: parcel.weightGrams,
         codStatus: codCents > 0 ? "Yes" : "No — prepaid",
         codAmountCents: codCents,
-        deliveryCharge: deliveryChargeCents === null ? "As per rate card" : money(deliveryChargeCents),
-        totalCollectCents: codCents + (deliveryChargeCents ?? 0),
+        deliveryCharge: deliveryChargeCents === null ? "As per rate card" : money(Math.max(0, deliveryChargeCents - (parcel.additionalAmountCents ?? 0))),
+        additionalAmountCents: parcel.additionalAmountCents ?? 0,
+        additionalAmountReason: parcel.additionalAmountReason,
+        totalCollectCents: codCents + (deliveryChargeCents ?? 0) + (parcel.additionalAmountCents ?? 0),
         advancedPaidCents: 0,
         description: parcel.description,
       }),
@@ -417,6 +430,8 @@ export function ParcelDrawer({
               <Field label="Height (cm)"><Input value={editForm.heightCm} onChange={(event) => setEditForm((prev) => ({ ...prev, heightCm: event.target.value }))} inputMode="numeric" /></Field>
               <Field label="Declared value (Rs.)" className="col-span-2"><Input value={editForm.declaredValue} onChange={(event) => setEditForm((prev) => ({ ...prev, declaredValue: event.target.value }))} inputMode="decimal" /></Field>
               <Field label="COD (Rs.)" className="col-span-2"><Input value={editForm.codAmount} onChange={(event) => setEditForm((prev) => ({ ...prev, codAmount: event.target.value }))} inputMode="decimal" /></Field>
+              <Field label="Additional amount (Rs.)" className="col-span-2"><Input value={editForm.additionalAmount} onChange={(event) => setEditForm((prev) => ({ ...prev, additionalAmount: event.target.value }))} inputMode="decimal" /></Field>
+              <Field label="Reason" className="col-span-4" hint="Required when the additional amount is positive."><Input value={editForm.additionalAmountReason} onChange={(event) => setEditForm((prev) => ({ ...prev, additionalAmountReason: event.target.value }))} /></Field>
               <Field label="Description" className="col-span-4"><Input value={editForm.description} onChange={(event) => setEditForm((prev) => ({ ...prev, description: event.target.value }))} /></Field>
             </div>
           </section>

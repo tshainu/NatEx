@@ -20,8 +20,11 @@ export const freightCharge = sqliteTable(
     branchName: text("branch_name").notNull(),
     /** sender | recipient — locked at booking. */
     payer: text("payer").notNull(),
-    /** Immutable price snapshot in integer LKR cents. */
+    /** Immutable total freight due: base delivery charge plus additional handling. */
     amountCents: integer("amount_cents").notNull(),
+    /** Sensitive/high-value handling component, retained separately for receipts and reports. */
+    additionalAmountCents: integer("additional_amount_cents").notNull().default(0),
+    additionalAmountReason: text("additional_amount_reason"),
     pricingBasis: text("pricing_basis").notNull().default("manual"),
     /** JSON snapshot of the approved rate card, version, band and price lines. */
     pricingSnapshotJson: text("pricing_snapshot_json"),

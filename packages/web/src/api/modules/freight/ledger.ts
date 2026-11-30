@@ -25,6 +25,8 @@ export interface CreateChargeInput {
   branchName: string;
   payer: "sender" | "recipient";
   amountCents: number;
+  additionalAmountCents?: number;
+  additionalAmountReason?: string | null;
   pricingSnapshot: unknown;
   senderName: string;
   senderPhone: string;
@@ -90,6 +92,8 @@ export async function createRetailChargeInTransaction(
         branchName: input.branchName,
         payer: input.payer,
         amountCents: input.amountCents,
+        additionalAmountCents: input.additionalAmountCents ?? 0,
+        additionalAmountReason: input.additionalAmountReason?.trim() || null,
         pricingBasis: "rate_card",
         pricingSnapshotJson: JSON.stringify(input.pricingSnapshot),
         senderName: input.senderName.trim(),

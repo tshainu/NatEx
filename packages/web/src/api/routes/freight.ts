@@ -26,6 +26,8 @@ const counterInput = z.object({
   paymentMethod: paymentMethod.optional(),
   externalReference: z.string().trim().max(120).nullish(),
   discountCents: z.number().int().min(0).max(10_000_000_000).default(0),
+  additionalAmountCents: z.number().int().min(0).max(10_000_000_000).default(0),
+  additionalAmountReason: z.string().trim().max(500).nullish(),
   cashReceivedCents: z.number().int().min(0).max(10_000_000_000).nullish(),
   consigneeName: z.string().trim().min(2).max(160),
   consigneePhone: z.string().trim().min(9).max(24),
@@ -42,6 +44,12 @@ const counterInput = z.object({
   }
   if (input.payer === "sender" && input.paymentMethod && input.paymentMethod !== "cash" && (input.externalReference?.length ?? 0) < 3) {
     ctx.addIssue({ code: "custom", path: ["externalReference"], message: "Enter the payment reference." });
+  }
+  if (input.additionalAmountCents > 0 && (input.additionalAmountReason?.length ?? 0) < 3) {
+    ctx.addIssue({ code: "custom", path: ["additionalAmountReason"], message: "A reason is required for an additional amount." });
+  }
+  if (input.additionalAmountCents === 0 && input.additionalAmountReason) {
+    ctx.addIssue({ code: "custom", path: ["additionalAmountReason"], message: "Enter a positive additional amount first." });
   }
 });
 

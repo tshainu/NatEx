@@ -10,6 +10,8 @@ export interface AddressLabelData {
   codStatus: string;
   codAmountCents: number;
   deliveryCharge: string;
+  additionalAmountCents?: number;
+  additionalAmountReason?: string | null;
   totalCollectCents: number;
   advancedPaidCents: number;
   description?: string | null;
@@ -98,6 +100,8 @@ export function renderAddressLabel(data: AddressLabelData): string {
           ${detailRow("COD Package", data.codStatus)}
           ${detailRow("COD Amount", data.codAmountCents > 0 ? labelMoney(data.codAmountCents) : "-")}
           ${detailRow("Delivery charge", text(data.deliveryCharge))}
+          ${(data.additionalAmountCents ?? 0) > 0 ? detailRow("Additional handling", labelMoney(data.additionalAmountCents ?? 0)) : ""}
+          ${(data.additionalAmountReason ?? "").trim() ? detailRow("Handling reason", text(data.additionalAmountReason)) : ""}
           ${detailRow("Total collect", data.totalCollectCents > 0 ? labelMoney(data.totalCollectCents) : "-")}
           ${detailRow("Advanced paid", advancedPaid)}
         </tbody></table></section>

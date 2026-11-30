@@ -36,6 +36,8 @@ interface FormState {
   paymentMethod: "cash" | "bank_transfer" | "qr" | "card";
   externalReference: string;
   discount: string;
+  additionalAmount: string;
+  additionalAmountReason: string;
   cashReceived: string;
   consigneeName: string;
   consigneePhone: string;
@@ -58,6 +60,8 @@ const empty = (branchId: string): FormState => ({
   paymentMethod: "cash",
   externalReference: "",
   discount: "",
+  additionalAmount: "",
+  additionalAmountReason: "",
   cashReceived: "",
   consigneeName: "",
   consigneePhone: "",
@@ -216,6 +220,13 @@ export default function RetailFreightCounter() {
     refetchOnWindowFocus: false,
   });
   const discountResult = form.discount.trim() ? rupeesToCents(form.discount) : { cents: 0 };
+  const additionalResult = form.additionalAmount.trim() ? rupeesToCents(form.additionalAmount) : { cents: 0 };
+  const additionalAmountCents = "cents" in additionalResult ? additionalResult.cents : null;
+  const additionalReasonError = additionalAmountCents !== null && additionalAmountCents > 0 && form.additionalAmountReason.trim().length < 3
+    ? "Reason is required for an additional handling amount."
+    : additionalAmountCents === 0 && form.additionalAmountReason.trim()
+      ? "Enter a positive additional amount before adding a reason."
+      : null;
   const discountAmountCents = "cents" in discountResult ? discountResult.cents : null;
   const discountError = "error" in discountResult
     ? discountResult.error
@@ -225,14 +236,17 @@ export default function RetailFreightCounter() {
   const discountedChargeCents = priceQuote.data && discountAmountCents !== null
     ? Math.max(0, priceQuote.data.totalCents - discountAmountCents)
     : priceQuote.data?.totalCents ?? null;
+  const totalChargeCents = discountedChargeCents !== null && additionalAmountCents !== null
+    ? discountedChargeCents + additionalAmountCents
+    : null;
   const cashCollectionRequired = form.payer === "sender" && form.paymentMethod === "cash";
   const cashReceivedResult = form.cashReceived.trim() ? rupeesToCents(form.cashReceived) : null;
   const cashReceivedCents = cashReceivedResult && "cents" in cashReceivedResult ? cashReceivedResult.cents : null;
-  const cashShortCents = cashReceivedCents !== null && discountedChargeCents !== null
-    ? Math.max(0, discountedChargeCents - cashReceivedCents)
+  const cashShortCents = cashReceivedCents !== null && totalChargeCents !== null
+    ? Math.max(0, totalChargeCents - cashReceivedCents)
     : null;
-  const changeDueCents = cashReceivedCents !== null && discountedChargeCents !== null
-    ? Math.max(0, cashReceivedCents - discountedChargeCents)
+  const changeDueCents = cashReceivedCents !== null && totalChargeCents !== null
+    ? Math.max(0, cashReceivedCents - totalChargeCents)
     : null;
   const cashReceivedError = !cashCollectionRequired
     ? null
@@ -350,6 +364,8 @@ export default function RetailFreightCounter() {
       payer: form.payer,
       paymentMethod: form.payer === "sender" ? form.paymentMethod : undefined,
       discountCents: discountAmountCents ?? 0,
+      additionalAmountCents: additionalAmountCents ?? 0,
+      additionalAmountReason: form.additionalAmountReason.trim() || null,
       cashReceivedCents: cashCollectionRequired ? cashReceivedCents : null,
       externalReference: form.payer === "sender" && form.paymentMethod !== "cash" ? form.externalReference.trim() : null,
       consigneeName: form.consigneeName.trim(),
@@ -423,7 +439,9 @@ export default function RetailFreightCounter() {
         weightGrams: value.parcel.weightGrams,
         codStatus: "No — prepaid",
         codAmountCents: 0,
-        deliveryCharge: paidAtCounter ? "0 (Paid)" : money(deliveryChargeCents),
+        deliveryCharge: paidAtCounter ? "0 (Paid)" : money(Math.max(0, deliveryChargeCents - (value.freightCharge.additionalAmountCents ?? 0))),
+        additionalAmountCents: value.freightCharge.additionalAmountCents ?? 0,
+        additionalAmountReason: value.freightCharge.additionalAmountReason,
         totalCollectCents: paidAtCounter ? 0 : deliveryChargeCents,
         advancedPaidCents,
         description: value.parcel.description,
@@ -593,11 +611,18 @@ export default function RetailFreightCounter() {
                     <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[12px]">
                       <p className="flex justify-between gap-3"><span>Rate-card charge</span><span className="font-mono">{money(priceQuote.data.totalCents)}</span></p>
                       {discountAmountCents !== null && discountAmountCents > 0 ? <p className="flex justify-between gap-3 text-muted-foreground"><span>Discount</span><span className="font-mono">−{money(discountAmountCents)}</span></p> : null}
-                      <p className="mt-1 flex justify-between gap-3 border-t border-border pt-1 font-semibold"><span>{form.payer === "sender" ? "Amount payable now" : "Amount due at delivery"}</span><span className="font-mono">{money(discountedChargeCents)}</span></p>
+                      {additionalAmountCents !== null && additionalAmountCents > 0 ? <p className="flex justify-between gap-3"><span>Additional handling</span><span className="font-mono">{money(additionalAmountCents)}</span></p> : null}
+                      <p className="mt-1 flex justify-between gap-3 border-t border-border pt-1 font-semibold"><span>{form.payer === "sender" ? "Amount payable now" : "Amount due at delivery"}</span><span className="font-mono">{money(totalChargeCents ?? 0)}</span></p>
                     </div>
                   ) : null}
                   {!canQuote && selectedBranch && !selectedBranch.counterRateCardId ? <p className="text-xs text-status-warn">Ask an Admin to assign an approved Counter rate card to this branch in Administration → Branches.</p> : null}
                   {!canQuote && (lengthCm !== null || widthCm !== null || heightCm !== null) && !dimensionsValid ? <p className="text-xs text-status-warn">Dimensions must be positive whole centimetres.</p> : null}
+                  <Field label="Additional amount (Rs.)" hint="Handling charge for sensitive or high-value packages such as laptops, TVs, glass, or valuables." error={additionalResult && "error" in additionalResult ? additionalResult.error : additionalReasonError}>
+                    <Input value={form.additionalAmount} onChange={set("additionalAmount")} inputMode="decimal" placeholder="0.00" />
+                  </Field>
+                  <Field label="Reason" hint="Required when an additional amount is entered." error={additionalReasonError}>
+                    <Input value={form.additionalAmountReason} onChange={set("additionalAmountReason")} placeholder="e.g. fragile glass handling" />
+                  </Field>
                   <Field label="Who pays courier charges?">
                     <Select value={form.payer} onChange={(event) => setForm((previous) => ({ ...previous, payer: event.target.value as FormState["payer"], cashReceived: "" }))}>
                       <option value="sender">Sender pays at counter now</option>

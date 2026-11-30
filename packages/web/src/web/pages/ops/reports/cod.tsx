@@ -42,7 +42,8 @@ function RiderReportTab() {
   const columns: Column<RiderRow>[] = [
     { key: "rider", header: "Rider", width: "w-[210px]", cell: (row) => <><span className="font-medium">{row.riderName}</span><br /><MonoCell>{row.branchName}</MonoCell></> },
     { key: "weight", header: "Delivered weight", align: "right", className: "font-mono tabular-nums", cell: (row) => `${(row.deliveredWeightGrams / 1000).toFixed(2)} kg` },
-    { key: "weightCharge", header: "Weight-based delivery charge", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.deliveryChargeExpectedCents) },
+    { key: "weightCharge", header: "Weight-based delivery charge", align: "right", className: "font-mono tabular-nums", cell: (row) => money(Math.max(0, row.deliveryChargeExpectedCents - row.additionalHandlingExpectedCents)) },
+    { key: "handling", header: "Additional handling", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.additionalHandlingExpectedCents) },
     { key: "counterPaid", header: "Paid at counter", align: "right", className: "font-mono tabular-nums", cell: (row) => row.counterPaidCents > 0 ? <><span>{money(row.counterPaidCents)}</span><br /><span className="text-[11px] font-semibold text-status-ok">Paid</span></> : "—" },
     { key: "expected", header: "Expected COD", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.expectedCents) },
     { key: "collected", header: "Collected COD", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.collectedCents) },

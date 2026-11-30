@@ -38,6 +38,8 @@ interface Form {
   heightCm: string;
   declaredValue: string;
   codAmount: string;
+  additionalAmount: string;
+  additionalAmountReason: string;
   codIncludesDeliveryCharge: boolean;
   originAddress: AddressParts;
   consigneeName: string;
@@ -57,6 +59,8 @@ const EMPTY: Form = {
   heightCm: "",
   declaredValue: "0",
   codAmount: "0",
+  additionalAmount: "0",
+  additionalAmountReason: "",
   codIncludesDeliveryCharge: false,
   originAddress: { ...EMPTY_ADDRESS },
   consigneeName: "",
@@ -84,6 +88,8 @@ function receiptDataForBooking(booking: Booking, branch: CounterBookingReceiptDa
     heightCm: booking.parcel.heightCm,
     declaredValueCents: booking.parcel.declaredValueCents ?? 0,
     codAmountCents: booking.parcel.codAmountCents,
+    additionalAmountCents: booking.parcel.additionalAmountCents ?? 0,
+    additionalAmountReason: booking.parcel.additionalAmountReason,
     bookedAt: booking.parcel.createdAt,
   };
 }
@@ -197,8 +203,16 @@ export default function OpsBook() {
   });
 
   // Money and weight by string arithmetic (lib/csv) — never Math.round(x * 100).
+  const centsOf = (r: ReturnType<typeof rupeesToCents>) => ("cents" in r ? r.cents : 0);
   const declared = rupeesToCents(form.declaredValue);
   const cod = rupeesToCents(form.codAmount);
+  const additional = rupeesToCents(form.additionalAmount);
+  const additionalCents = centsOf(additional);
+  const additionalReasonError = additionalCents > 0 && form.additionalAmountReason.trim().length < 3
+    ? "Reason is required for an additional handling amount."
+    : additionalCents === 0 && form.additionalAmountReason.trim()
+      ? "Enter a positive additional amount before adding a reason."
+      : null;
   const weight = kgToGrams(form.weightKg, maxWeightGrams);
   const dimensionValue = (value: string) => value.trim() && /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
   const chargeableWeight = "grams" in weight
@@ -207,8 +221,6 @@ export default function OpsBook() {
   const weightLimitError = chargeableWeight !== null && chargeableWeight > maxWeightGrams
     ? `Chargeable weight including parcel size cannot exceed ${kilogramsLabel(maxWeightGrams)} kg.`
     : null;
-  const centsOf = (r: ReturnType<typeof rupeesToCents>) => ("cents" in r ? r.cents : 0);
-
   const create = useMutation({
     mutationFn: () =>
       client.parcels.create({
@@ -221,6 +233,8 @@ export default function OpsBook() {
         heightCm: form.heightCm ? Number(form.heightCm) : null,
         declaredValueCents: centsOf(declared),
         codAmountCents: centsOf(cod),
+        additionalAmountCents: centsOf(additional),
+        additionalAmountReason: form.additionalAmountReason.trim() || null,
         codIncludesDeliveryCharge: form.codIncludesDeliveryCharge,
         originAddress: formatAddress(form.originAddress),
         consigneeName: form.consigneeName.trim(),
@@ -272,6 +286,8 @@ export default function OpsBook() {
     !weightLimitError &&
     "cents" in declared &&
     "cents" in cod &&
+    "cents" in additional &&
+    !additionalReasonError &&
     isCompleteAddress(form.originAddress) &&
     form.consigneeName.trim().length >= 2 &&
     form.consigneePhone.trim().length >= 9 &&
@@ -316,7 +332,9 @@ export default function OpsBook() {
         codStatus: codCents > 0 ? "Yes" : "No — prepaid",
         codAmountCents: codCents,
         deliveryCharge: deliveryChargeCents === null ? "As per rate card" : money(deliveryChargeCents),
-        totalCollectCents: codCents + (deliveryChargeCents ?? 0),
+        additionalAmountCents: booking.parcel.additionalAmountCents ?? 0,
+        additionalAmountReason: booking.parcel.additionalAmountReason,
+        totalCollectCents: codCents + (deliveryChargeCents ?? 0) + (booking.parcel.additionalAmountCents ?? 0),
         advancedPaidCents: 0,
         description: booking.parcel.description,
       }),
@@ -471,6 +489,12 @@ export default function OpsBook() {
                   <input type="checkbox" checked={form.codIncludesDeliveryCharge} onChange={(e) => setForm((prev) => ({ ...prev, codIncludesDeliveryCharge: e.target.checked }))} />
                   Included Delivery charge
                 </label>
+              </Field>
+              <Field label="Additional amount (Rs.)" hint="Handling charge for sensitive or high-value packages such as laptops, TVs, glass, or valuables." error={"error" in additional ? additional.error : additionalReasonError}>
+                <Input value={form.additionalAmount} onChange={set("additionalAmount")} inputMode="decimal" className="font-mono" />
+              </Field>
+              <Field label="Reason" hint="Required when an additional amount is entered.">
+                <Input value={form.additionalAmountReason} onChange={set("additionalAmountReason")} placeholder="e.g. fragile glass handling" aria-invalid={Boolean(additionalReasonError)} />
               </Field>
             </div>
             <AddressFields title="Pickup address" value={form.originAddress} onChange={(originAddress) => setForm((prev) => ({ ...prev, originAddress }))} />

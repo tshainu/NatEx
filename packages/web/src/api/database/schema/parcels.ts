@@ -33,6 +33,9 @@ export const parcel = sqliteTable(
     /** MONEY: integer cents, LKR (PROJECT.md §9). Never float/double. */
     declaredValueCents: integer("declared_value_cents").default(0),
     codAmountCents: integer("cod_amount_cents").notNull().default(0),
+    /** Sensitive/high-value handling charge collected from the receiver, separate from COD. */
+    additionalAmountCents: integer("additional_amount_cents").notNull().default(0),
+    additionalAmountReason: text("additional_amount_reason"),
     /** Immutable booking split: the entered COD amount included this charge. */
     codIncludesDeliveryCharge: integer("cod_includes_delivery_charge", { mode: "boolean" }).notNull().default(false),
     /** Exact rate-card charge captured at booking; null for legacy/unincluded rows. */
