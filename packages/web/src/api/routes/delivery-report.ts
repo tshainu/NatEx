@@ -126,7 +126,7 @@ const deliverySummary = opsProc
       .where(and(...filters))
       .orderBy(asc(deliveryAttempt.ts), asc(deliveryAttempt.awb));
     const allBranches = await listBranches({ includeInactive: true });
-    const branchNames = new Map(allBranches.map((branch) => [branch.id, `${branch.code} · ${branch.name}`]));
+    const branchNames = new Map(allBranches.map((branch) => [branch.id, branch.name]));
     const rowsWithTotals = rows.map((row) => {
       const codDueCents = Number(row.codDueCents ?? 0);
       const freightDueTotalCents = Number(row.freightDueCents ?? 0);
@@ -145,8 +145,8 @@ const deliverySummary = opsProc
         : 0;
       return {
         ...row,
-        branchName: row.branchId ? branchNames.get(row.branchId) ?? row.branchId : "Unassigned",
-        hubName: row.hubId ? branchNames.get(row.hubId) ?? row.hubId : "Unassigned",
+        branchName: row.branchId ? branchNames.get(row.branchId) ?? "Unassigned" : "Unassigned",
+        hubName: row.hubId ? branchNames.get(row.hubId) ?? "Unassigned" : "Unassigned",
         codDueCents,
         deliveryFeeDueCents,
         additionalAmountCents,
@@ -164,7 +164,9 @@ const deliverySummary = opsProc
         freightHandoverStatus: row.freightCollectedCents == null ? "Not collected" : row.freightReconciled ? "Reconciled" : "Collected; hub handover not recorded",
       };
     });
-    const branches = allBranches.filter((branch) => authorizedBranchIds === null || authorizedBranchIds.includes(branch.id)).map((branch) => ({ id: branch.id, code: branch.code, name: branch.name, type: branch.type }));
+    const branches = allBranches
+      .filter((branch) => authorizedBranchIds === null || authorizedBranchIds.includes(branch.id))
+      .map((branch) => ({ id: branch.id, name: branch.name, type: branch.type }));
     return { rows: rowsWithTotals, branches };
   });
 

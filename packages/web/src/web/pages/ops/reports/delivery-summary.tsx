@@ -60,7 +60,7 @@ export default function OpsDeliverySummaryReport() {
         emptyDescription="Choose another date or clear the hub, rider or parcel filter."
         filters={<>
           <label className="grid min-w-[145px] gap-1 text-[11px] font-medium text-muted-foreground">Delivery date<Input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-          <label className="grid min-w-[190px] gap-1 text-[11px] font-medium text-muted-foreground">Hub / branch<Select value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">All authorized branches</option>{(report.data?.branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}</Select></label>
+          <label className="grid min-w-[190px] gap-1 text-[11px] font-medium text-muted-foreground">Hub / branch<Select value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">All authorized branches</option>{(report.data?.branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></label>
           <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Rider<Select value={riderId} onChange={(event) => setRiderId(event.target.value)}><option value="">All riders</option>{riders.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
           <label className="grid min-w-[170px] gap-1 text-[11px] font-medium text-muted-foreground">AWB / recipient<Input value={search} onChange={(event) => setSearch(event.target.value.toUpperCase())} placeholder="Search" autoComplete="off" /></label>
         </>}

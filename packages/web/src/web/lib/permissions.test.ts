@@ -52,4 +52,9 @@ describe("department navigation", () => {
     expect(mayVisit("super_admin", "/ops/parcels")).toBe(true);
     expect(mayVisit("nos_admin", "/ops/parcels")).toBe(true);
   });
+
+  test("operations navigation exposes delivery summary and SMS templates", () => {
+    expect(paths(["ops"])).toContain("/ops/reports/delivery-summary");
+    expect(paths(["ops"])).toContain("/ops/reports/delivery-sms-templates");
+  });
 });

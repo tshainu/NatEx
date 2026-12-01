@@ -15,11 +15,11 @@ import { errors } from "../shared/errors";
  * The log shows each attempted channel and state.
  */
 
-export const templates = ultimateAdminProc
+export const templates = deskProc
   .input(z.object({}))
   .handler(() => notifyService.listTemplates());
 
-export const template = ultimateAdminProc
+export const template = deskProc
   .input(z.object({ key: z.string().min(3).max(60) }))
   .handler(({ input }) => notifyService.getTemplate(input.key));
 

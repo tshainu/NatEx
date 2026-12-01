@@ -47,6 +47,8 @@ const OPS: PortalConfig = {
     // opsProc routes and a transport clerk is refused them server-side.
     { label: "Sync conflicts", to: "/ops/sync-conflicts" },
     { label: "Attendance management", to: "/ops/attendance" },
+    { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
+    { label: "Delivery SMS templates", to: "/ops/reports/delivery-sms-templates" },
   ],
 };
 
