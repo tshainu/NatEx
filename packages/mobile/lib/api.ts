@@ -127,6 +127,10 @@ export function apiMessage(error: unknown, fallback = "Something went wrong."): 
     data?: { detail?: string; title?: string };
   };
   const detail = err.data?.detail ?? err.data?.title;
+  const raw = detail ?? err.message ?? "";
+  if (/may not perform this action|not authorized|unauthorized|forbidden|access denied/i.test(raw)) {
+    return "Unauthorized for this";
+  }
   if (detail) return detail;
   if (err.message && err.message !== "Internal server error") return err.message;
   return fallback;

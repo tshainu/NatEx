@@ -74,6 +74,7 @@ export default function TransportLayout() {
             ),
           }}
         />
+        <Tabs.Screen name="ops" options={{ href: null }} />
         {/* Detail screens — pushed from a card, never in the tab bar. */}
         <Tabs.Screen name="bag/[id]" options={{ href: null }} />
         <Tabs.Screen name="trip/[id]" options={{ href: null }} />

@@ -10,11 +10,15 @@ import { currentMonthRange } from "./shared";
 
 export default function HrApprovals() {
   const queryClient = useQueryClient();
-  const { from, to } = currentMonthRange();
+  const initialRange = React.useMemo(() => currentMonthRange(), []);
+  const [from, setFrom] = React.useState(initialRange.from);
+  const [to, setTo] = React.useState(initialRange.to);
+  const [branchId, setBranchId] = React.useState("");
   const [note, setNote] = React.useState("");
   const [selectedAttendance, setSelectedAttendance] = React.useState<string[]>([]);
   const [notice, setNotice] = React.useState<string | null>(null);
-  const attendance = useQuery({ ...orpc.hr.attendanceRows.queryOptions({ input: { from, to, approvalStatus: "pending" } }) });
+  const branches = useQuery(orpc.identity.listBranches.queryOptions());
+  const attendance = useQuery({ ...orpc.hr.attendanceRows.queryOptions({ input: { from, to, approvalStatus: "pending", branchId: branchId || undefined } }) });
   const leave = useQuery({ ...orpc.hr.leaveRequests.queryOptions({ input: { status: "pending", year: new Date().getFullYear() } }) });
   const attendanceRows = attendance.data ?? [];
   const attendanceIds = attendanceRows.map(({ attendance: row }) => row.id);
@@ -27,6 +31,7 @@ export default function HrApprovals() {
   const leaveDecision = useMutation({ ...orpc.hr.decideLeaveRequest.mutationOptions(), onSuccess: () => { setNotice("Leave decision recorded."); refresh(); } });
   const error = attendance.error ?? leave.error ?? attendanceDecision.error ?? leaveDecision.error;
   const toggleAllAttendance = (checked: boolean) => setSelectedAttendance(checked ? attendanceIds : []);
+  React.useEffect(() => { setSelectedAttendance([]); }, [from, to, branchId]);
 
   return <Page title="Approvals" description="One HR inbox for attendance and leave requests. Decisions are audited and are used by payroll only after approval.">
     {notice ? <SuccessNote>{notice}</SuccessNote> : null}
@@ -34,6 +39,11 @@ export default function HrApprovals() {
     <HrNavigation />
     <div className="grid gap-4 xl:grid-cols-2">
       <Card title="Pending attendance" description="Clock-in/out and manual hub entries awaiting HR decision.">
+        <div className="mb-3 grid gap-2 sm:grid-cols-3">
+          <Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="To"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+          <Field label="Hub / branch"><select className="h-9 rounded-md border border-input bg-background px-3 py-2 text-[13px]" value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">All hubs / branches</option>{(branches.data ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></Field>
+        </div>
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <Field label="Decision note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Required approval note" /></Field>
           <Button size="sm" disabled={!selectedAttendance.length || !note.trim()} pending={attendanceDecision.isPending} onClick={() => attendanceDecision.mutate({ ids: selectedAttendance, decision: "approved", note })}>Approve {selectedAttendance.length || ""}</Button>

@@ -17,7 +17,7 @@ import { drain } from "../../lib/outbox";
 import { Fonts, Space, Type } from "../../constants/theme";
 import { useColors } from "../../hooks/use-colors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { orpc } from "../../lib/api";
+import { apiMessage, orpc } from "../../lib/api";
 import { Input } from "./input";
 import { flushRiderGps } from "../../lib/rider-gps";
 
@@ -124,8 +124,8 @@ function RiderAttendance() {
   // button changes immediately, then the server remains authoritative after a
   // reload or a failed request.
   const [localOpenSession, setLocalOpenSession] = React.useState<boolean | null>(null);
-  const clockIn = useMutation({ ...orpc.hr.clockIn.mutationOptions(), onMutate: () => { setLocalOpenSession(true); setMessage("Clocking in…"); }, onSuccess: async () => { setMessage("Clock-in recorded and sent for HR approval."); await queryClient.invalidateQueries({ queryKey: orpc.hr.clockStatus.key() }); await queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); }, onError: (error) => { setLocalOpenSession(null); setMessage(error instanceof Error ? error.message : "Clock-in failed. Please try again."); void queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); } });
-  const clockOut = useMutation({ ...orpc.hr.clockOut.mutationOptions(), onMutate: () => { setLocalOpenSession(false); setMessage("Clocking out…"); }, onSuccess: async () => { setMessage("Clock-out recorded. Your COD and delivery-charge settlement is shown below."); await queryClient.invalidateQueries({ queryKey: orpc.hr.clockStatus.key() }); await queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); void queryClient.invalidateQueries({ queryKey: orpc.cod.riderCash.key() }); }, onError: (error) => { setLocalOpenSession(null); setMessage(error instanceof Error ? error.message : "Clock-out failed. Please try again."); void queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); } });
+  const clockIn = useMutation({ ...orpc.hr.clockIn.mutationOptions(), onMutate: () => { setLocalOpenSession(true); setMessage("Clocking in…"); }, onSuccess: async () => { setMessage("Clock-in recorded and sent for HR approval."); await queryClient.invalidateQueries({ queryKey: orpc.hr.clockStatus.key() }); await queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); }, onError: (error) => { setLocalOpenSession(null); setMessage(apiMessage(error, "Clock-in failed. Please try again.")); void queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); } });
+  const clockOut = useMutation({ ...orpc.hr.clockOut.mutationOptions(), onMutate: () => { setLocalOpenSession(false); setMessage("Clocking out…"); }, onSuccess: async () => { setMessage("Clock-out recorded. Your COD and delivery-charge settlement is shown below."); await queryClient.invalidateQueries({ queryKey: orpc.hr.clockStatus.key() }); await queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); void queryClient.invalidateQueries({ queryKey: orpc.cod.riderCash.key() }); }, onError: (error) => { setLocalOpenSession(null); setMessage(apiMessage(error, "Clock-out failed. Please try again.")); void queryClient.refetchQueries({ queryKey: orpc.hr.clockStatus.key() }); } });
   const applyLeave = useMutation({ ...orpc.hr.riderApplyLeave.mutationOptions(), onSuccess: () => { setMessage("Leave request sent to HR for approval."); setReason(""); void queryClient.invalidateQueries({ queryKey: orpc.hr.riderLeaveBalances.key() }); } });
   const row = status.data?.row;
   const openSession = status.data?.openSession;

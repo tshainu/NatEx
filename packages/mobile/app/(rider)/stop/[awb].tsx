@@ -2,7 +2,7 @@ import React from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { orpc } from "../../../lib/api";
+import { apiMessage, orpc } from "../../../lib/api";
 import { dateTime, humanise, money, parseRupeesToCents, since } from "../../../lib/format";
 import { dismiss, enqueue, type OutboxEntry } from "../../../lib/outbox";
 import { Screen, ScreenHeader, Section } from "../../../components/natex/screen";
@@ -346,7 +346,7 @@ function DeliverForm({ stop, onCancel }: { stop: RunStop; onCancel: () => void }
       setReceiverNic("");
       backToRun();
     },
-    onError: (e) => setSaveError(e instanceof Error ? e.message : "Could not save."),
+    onError: (e) => setSaveError(apiMessage(e, "Could not save.")),
   });
 
   const missing = !nameOk
@@ -509,7 +509,7 @@ function FailForm({ stop, onCancel }: { stop: RunStop; onCancel: () => void }) {
     mutationFn: () =>
       enqueue("delivery.fail", stop.awb, { reasonCode: code, notes: notes.trim() || null }),
     onSuccess: () => backToRun(),
-    onError: (e) => setSaveError(e instanceof Error ? e.message : "Could not save."),
+    onError: (e) => setSaveError(apiMessage(e, "Could not save.")),
   });
 
   return (

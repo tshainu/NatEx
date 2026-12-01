@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/client";
 import Constants from "expo-constants";
-import { client } from "./api";
+import { apiMessage, client } from "./api";
 import { readJson, writeJson } from "./local-store";
 import { deviceId, getSession } from "./session";
 import { ulid } from "./ulid";
@@ -219,7 +219,7 @@ function isNetworkError(error: unknown): boolean {
 function messageOf(error: unknown): string {
   if (error instanceof ORPCError) {
     const data = error.data as { detail?: string } | undefined;
-    return data?.detail ?? error.message;
+    return apiMessage(error, data?.detail ?? error.message);
   }
   return error instanceof Error ? error.message : "Unknown error";
 }
