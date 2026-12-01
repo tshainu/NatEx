@@ -30,6 +30,7 @@ import OpsParcelAging from "./pages/ops/reports/parcels";
 import OpsHubMovement from "./pages/ops/reports/movement";
 import OpsCodReconciliation from "./pages/ops/reports/cod";
 import OpsDeliveryAttemptsReport from "./pages/ops/reports/delivery";
+import OpsDeliverySummaryReport from "./pages/ops/reports/delivery-summary";
 import OpsPerformance from "./pages/ops/reports/performance";
 import RiderRoutesReport from "./pages/ops/reports/rider-routes";
 import VehicleRunningReport from "./pages/ops/reports/vehicle-running";
@@ -177,6 +178,9 @@ function Routes() {
       </Portal>
       <Portal path="/ops/reports/delivery">
         <OpsDeliveryAttemptsReport />
+      </Portal>
+      <Portal path="/ops/reports/delivery-summary">
+        <OpsDeliverySummaryReport />
       </Portal>
       <Portal path="/ops/reports/performance">
         <OpsPerformance />

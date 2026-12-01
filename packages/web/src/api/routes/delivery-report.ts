@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { opsProc } from "../middleware/pipeline";
+import { db } from "../database";
+import { deliveryAttempt, deliveryPod, runsheet, runsheetItem } from "../database/schema/delivery";
+import { parcel } from "../database/schema/parcels";
+import { codEntry } from "../database/schema/cod";
+import { freightCharge, freightEntry, freightReconciliation } from "../database/schema/freight";
+import { and, asc, eq, gte, inArray, like, lt, or } from "drizzle-orm";
 import { deliveryAttemptsReport } from "../modules/delivery/service";
 import { errors } from "../shared/errors";
 import { isGlobalScope } from "../shared/auth";
@@ -61,4 +67,89 @@ const attemptsReport = opsProc
     return { ...result, branches };
   });
 
-export const deliveryReport = { attemptsReport };
+const deliverySummary = opsProc
+  .input(z.object({
+    date: colomboDate,
+    branchId: z.string().min(1).optional(),
+    riderId: z.string().min(1).optional(),
+    search: z.string().trim().max(60).optional(),
+  }))
+  .handler(async ({ input, context }) => {
+    const admin = isGlobalScope(context.principal.role);
+    const authorizedBranchIds = admin ? null : await operationsBranchScope(context.principal.branchId);
+    if (input.branchId && authorizedBranchIds !== null && !authorizedBranchIds.includes(input.branchId)) {
+      errors.forbidden("You may only report on your assigned branch and its child branches.");
+    }
+    const start = new Date(`${input.date}T00:00:00+05:30`);
+    const end = new Date(`${input.date}T00:00:00+05:30`);
+    end.setUTCDate(end.getUTCDate() + 1);
+    const filters = [
+      eq(deliveryAttempt.outcome, "delivered"),
+      gte(deliveryAttempt.ts, start),
+      lt(deliveryAttempt.ts, end),
+      input.branchId ? eq(runsheet.branchId, input.branchId) : authorizedBranchIds ? inArray(runsheet.branchId, authorizedBranchIds) : undefined,
+      input.riderId ? eq(deliveryAttempt.riderId, input.riderId) : undefined,
+    ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
+    const term = input.search?.trim();
+    if (term) filters.push(or(like(deliveryAttempt.awb, `%${term}%`), like(parcel.consigneeName, `%${term}%`))!);
+    const rows = await db.select({
+      id: deliveryAttempt.id,
+      awb: deliveryAttempt.awb,
+      deliveredAt: deliveryAttempt.ts,
+      riderId: deliveryAttempt.riderId,
+      riderName: deliveryAttempt.riderName,
+      branchId: runsheet.branchId,
+      hubId: runsheet.hubId,
+      runsheetCode: runsheet.code,
+      receivedByName: deliveryPod.receivedByName,
+      consigneeName: parcel.consigneeName,
+      codDueCents: runsheetItem.codAmountCents,
+      codCollectedCents: codEntry.amountCents,
+      codDepositId: codEntry.depositId,
+      freightDueCents: runsheetItem.freightAmountCents,
+      freightCollectedCents: freightEntry.amountCents,
+      freightReconciled: freightReconciliation.id,
+      additionalAmountCents: parcel.additionalAmountCents,
+      additionalAmountReason: parcel.additionalAmountReason,
+    }).from(deliveryAttempt)
+      .innerJoin(parcel, eq(parcel.id, deliveryAttempt.parcelId))
+      .leftJoin(runsheet, eq(runsheet.id, deliveryAttempt.runsheetId))
+      .leftJoin(runsheetItem, eq(runsheetItem.id, deliveryAttempt.runsheetItemId))
+      .leftJoin(deliveryPod, eq(deliveryPod.id, deliveryAttempt.podId))
+      .leftJoin(codEntry, and(eq(codEntry.parcelId, deliveryAttempt.parcelId), eq(codEntry.type, "COLLECT")))
+      .leftJoin(freightCharge, eq(freightCharge.parcelId, deliveryAttempt.parcelId))
+      .leftJoin(freightEntry, and(eq(freightEntry.chargeId, freightCharge.id), eq(freightEntry.entryType, "collection")))
+      .leftJoin(freightReconciliation, eq(freightReconciliation.entryId, freightEntry.id))
+      .where(and(...filters))
+      .orderBy(asc(deliveryAttempt.ts), asc(deliveryAttempt.awb));
+    const allBranches = await listBranches({ includeInactive: true });
+    const branchNames = new Map(allBranches.map((branch) => [branch.id, `${branch.code} · ${branch.name}`]));
+    const rowsWithTotals = rows.map((row) => {
+      const codDueCents = Number(row.codDueCents ?? 0);
+      const freightDueTotalCents = Number(row.freightDueCents ?? 0);
+      const additionalAmountCents = Number(row.additionalAmountCents ?? 0);
+      const deliveryFeeDueCents = Math.max(0, freightDueTotalCents - additionalAmountCents);
+      const codCollectedCents = Number(row.codCollectedCents ?? 0);
+      const freightCollectedCents = Number(row.freightCollectedCents ?? 0);
+      return {
+        ...row,
+        branchName: row.branchId ? branchNames.get(row.branchId) ?? row.branchId : "Unassigned",
+        hubName: row.hubId ? branchNames.get(row.hubId) ?? row.hubId : "Unassigned",
+        codDueCents,
+        deliveryFeeDueCents,
+        additionalAmountCents,
+        totalCollectableCents: codDueCents + deliveryFeeDueCents + additionalAmountCents,
+        codCollectedCents,
+        deliveryFeeCollectedCents: freightCollectedCents,
+        additionalCollectedCents: Math.min(additionalAmountCents, freightCollectedCents),
+        totalCollectedCents: codCollectedCents + freightCollectedCents,
+        outstandingCents: Math.max(0, codDueCents + freightDueTotalCents - codCollectedCents - freightCollectedCents),
+        codHandoverStatus: row.codCollectedCents == null ? "Not collected" : row.codDepositId ? "Handed over to hub" : "Not handed over",
+        freightHandoverStatus: row.freightCollectedCents == null ? "Not collected" : row.freightReconciled ? "Reconciled" : "Collected; hub handover not recorded",
+      };
+    });
+    const branches = allBranches.filter((branch) => authorizedBranchIds === null || authorizedBranchIds.includes(branch.id)).map((branch) => ({ id: branch.id, code: branch.code, name: branch.name, type: branch.type }));
+    return { rows: rowsWithTotals, branches };
+  });
+
+export const deliveryReport = { attemptsReport, deliverySummary };

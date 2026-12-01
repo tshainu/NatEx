@@ -72,6 +72,7 @@ const TRANSPORT_PATHS = TRANSPORT_NAV.map((item) => item.to);
 const REPORTS_NAV: NavItem[] = [
   { label: "Parcel status & aging", to: "/ops/reports/parcels" },
   { label: "Delivery & failed attempts", to: "/ops/reports/delivery" },
+  { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
   { label: "Rider performance & stars", to: "/ops/reports/performance" },
   { label: "Hub & bag movement", to: "/ops/reports/movement" },
   { label: "COD reconciliation", to: "/ops/reports/cod" },
@@ -284,6 +285,7 @@ export function mayVisit(role: Role, path: string): boolean {
   if (path.startsWith("/ops")) {
     if (
       path.startsWith("/ops/reports/performance") ||
+      path.startsWith("/ops/reports/delivery-summary") ||
       path.startsWith("/ops/reports/merchant-commissions") ||
       path.startsWith("/ops/reports/rider-routes") ||
       path.startsWith("/ops/reports/vehicle-running") ||
