@@ -9,9 +9,15 @@ process.env.DATABASE_URL = databaseUrl;
 delete process.env.DATABASE_AUTH_TOKEN;
 process.env.NODE_ENV = "test";
 
-const { calculateArrivalAmounts, isFinalDeliveryHub } = await import("./service");
+const { calculateArrivalAmounts, isFinalDeliveryHub, tripCodeFor } = await import("./service");
 
 describe("destination-arrival notice rules", () => {
+  test("formats trip IDs as Colombo DDMMYY origin-destination codes", () => {
+    const noonInColombo = new Date("2026-12-01T06:30:00.000Z");
+    expect(tripCodeFor("CM", "JA", noonInColombo)).toBe("011226CM-JA");
+    expect(tripCodeFor("CM", "JA", noonInColombo, 1)).toBe("011226CM-JA-2");
+  });
+
   test("matches only the configured final delivery branch", () => {
     expect(isFinalDeliveryHub("branch-jaffna", "branch-jaffna")).toBe(true);
     expect(isFinalDeliveryHub("branch-colombo", "branch-jaffna")).toBe(false);

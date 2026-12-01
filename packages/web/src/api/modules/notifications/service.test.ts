@@ -17,8 +17,8 @@ describe("notification SMS policy", () => {
     expect(failed!.bodySms).toContain("{{merchantName}}");
     expect(failed!.bodySms).toContain("{{hubPhone}}");
     expect(arrival!.channelOrder).toBe("sms");
-    expect(arrival!.bodySms).toContain("{{amountDueLine}}");
-    expect(arrival!.bodySms).toContain("{{hubPhone}}");
+    expect(arrival!.bodySms).toContain("{{amountDue}}");
+    expect(arrival!.bodySms).toContain("arrived in your district");
     expect(DEFAULT_TEMPLATES.every((template) => !/^NatEx: /.test(template.bodySms))).toBe(true);
 
     for (const template of DEFAULT_TEMPLATES.filter((row) => !["parcel.delivered", "parcel.delivery_failed", "parcel.arrived_at_hub"].includes(row.key))) {
@@ -45,7 +45,7 @@ describe("notification SMS policy", () => {
       expect(problems).toContain("SMS messages must not include a tracking number or tracking link.");
     }
     expect(templateProblems("parcel.delivery_failed", { bodySms: "Dear {{consigneeName}}, {{merchantName}} {{awb}} {{hubPhone}}." }, null)).toEqual([]);
-    expect(templateProblems("parcel.arrived_at_hub", { bodySms: "Dear {{consigneeName}}, {{merchantName}} {{awb}} {{amountDueLine}} {{hubPhone}}" }, null)).toEqual([]);
+    expect(templateProblems("parcel.arrived_at_hub", { bodySms: "Dear {{consigneeName}}, {{merchantName}} {{amountDue}}. It has arrived in your district." }, null)).toEqual([]);
   });
 
   test("normalizes legacy NatEx colon prefixes in rendered template previews", () => {
@@ -74,7 +74,7 @@ describe("notification SMS policy", () => {
     expect(rendered.text).not.toContain("natex.lk/track");
   });
 
-  test("renders the destination-arrival SMS with total due and final-hub contact", () => {
+  test("renders the destination-arrival SMS with the combined amount due", () => {
     const arrival = DEFAULT_TEMPLATES.find((template) => template.key === "parcel.arrived_at_hub")!;
     const rendered = render(arrival.bodySms, {
       consigneeName: "Meena",
@@ -82,12 +82,10 @@ describe("notification SMS policy", () => {
       awb: "NX800002000",
       codAmount: "Rs.4,800.00",
       amountDue: "Rs.5,200.00",
-      amountDueLine: "Your COD amount is Rs.5,200.00 (including delivery charge); please keep this total amount ready.",
-      hubPhone: "+94771234567",
     });
     expect(rendered.missing).toEqual([]);
     expect(rendered.text).toBe(
-      "Dear Meena, Your package from Royal Fabric with Tracking number NX800002000. Your COD amount is Rs.5,200.00 (including delivery charge); please keep this total amount ready. Please contact for further assistance at +94771234567 (destination hub). Thank you.",
+      "Dear Meena, Your package from Royal Fabric, payable amount Rs.5,200.00. It has arrived in your district. Keep the amount ready, we will deliver it today. Thank you.",
     );
     expect(rendered.text.length).toBeLessThanOrEqual(320);
     expect(rendered.text).not.toMatch(/^NatEx: /);

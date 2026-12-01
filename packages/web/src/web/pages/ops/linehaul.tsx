@@ -636,6 +636,7 @@ export default function OpsLinehaul() {
                   </p>
                   <Button
                     variant="outline"
+                    className="border-amber-400 bg-amber-300 text-amber-950 hover:bg-amber-400"
                     pending={arrive.isPending}
                     onClick={() => arrive.mutate({ tripId: detail.trip.id })}
                   >

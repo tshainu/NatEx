@@ -119,7 +119,7 @@ export const DEFAULT_TEMPLATES: {
     channelOrder: "sms",
     bodyWhatsapp: "",
     bodySms:
-      "Dear {{consigneeName}}, Your package from {{merchantName}} with Tracking number {{awb}}. {{amountDueLine}} Please contact for further assistance at {{hubPhone}} (destination hub). Thank you.",
+      "Dear {{consigneeName}}, Your package from {{merchantName}}, payable amount {{amountDue}}. It has arrived in your district. Keep the amount ready, we will deliver it today. Thank you.",
     pushTitle: "Arrived at destination hub",
     bodyPush: "",
   },
@@ -370,7 +370,7 @@ export function templateProblems(
     out.push(`${key === DELIVERY_FAILURE_TEMPLATE_KEY ? "Failed-delivery" : "Destination-arrival"} SMS must be no longer than 320 characters.`);
   }
   if (patch.bodySms && key === ARRIVAL_NOTICE_TEMPLATE_KEY) {
-    for (const required of ["{{consigneeName}}", "{{merchantName}}", "{{awb}}", "{{amountDueLine}}", "{{hubPhone}}"] as const) {
+    for (const required of ["{{consigneeName}}", "{{merchantName}}", "{{amountDue}}"] as const) {
       if (!patch.bodySms.includes(required)) out.push(`Destination-arrival SMS must retain ${required}.`);
     }
   }

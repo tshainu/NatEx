@@ -848,6 +848,11 @@ function RunsheetDrawer({
                     <p>{dispatchReview.blocked.length} stop(s) need correction.</p>
                   </div>
                 </div>
+                <section className="grid grid-cols-3 gap-2 rounded-md border border-sky-300 bg-sky-50/60 p-3 text-sky-950">
+                  <CashReviewCell label="COD to collect" cents={dispatchReview.cash.codCents} />
+                  <CashReviewCell label="Delivery amount" cents={dispatchReview.cash.deliveryCents} />
+                  <CashReviewCell label="Total to submit" cents={dispatchReview.cash.totalCents} />
+                </section>
                 {dispatchReview.dispatchBlock ? (
                   <div className="rounded-md border border-status-bad/40 bg-status-bad/5 p-3 text-status-bad" role="alert">
                     <p className="font-semibold">The rider cannot receive another run yet.</p>
@@ -935,6 +940,15 @@ function RunsheetDrawer({
         </div>
       )}
     </Drawer>
+  );
+}
+
+function CashReviewCell({ label, cents }: { label: string; cents: number }) {
+  return (
+    <div>
+      <p className="text-[11px] font-medium uppercase tracking-wide text-sky-800">{label}</p>
+      <p className="mt-1 font-mono text-[15px] font-semibold">{money(cents)}</p>
+    </div>
   );
 }
 

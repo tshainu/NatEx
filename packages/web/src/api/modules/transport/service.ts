@@ -8,6 +8,7 @@ import {
   hubScan,
   trip,
 } from "../../database/schema/transport";
+import { insertWithFreshCode } from "../../shared/codes";
 import { prefixedId } from "../../shared/ulid";
 import { isTransientDbError } from "../../shared/request-scope";
 import { errors } from "../../shared/errors";
@@ -17,6 +18,7 @@ import { normaliseLkPhone } from "../../shared/sms";
 import { isPositiveCodAmount, NATEX_HOTLINE_NUMBER } from "../../shared/sms-policy";
 import { enqueue } from "../../shared/outbox";
 import { isGlobalScope, type Principal } from "../../shared/auth";
+import { colomboToday } from "../../shared/time";
 import * as parcels from "../parcels/service";
 import * as deliveryService from "../delivery/service";
 import * as freight from "../freight/ledger";
@@ -46,6 +48,15 @@ export type BagItemRow = typeof bagItem.$inferSelect;
 export type TripRow = typeof trip.$inferSelect;
 
 const ARRIVAL_NOTICE_TEMPLATE_KEY = "parcel.arrived_at_hub";
+
+export function tripCodeFor(originCode: string, destinationCode: string, now = new Date(), collision = 0): string {
+  const compact = colomboToday(now).replaceAll("-", "");
+  const date = `${compact.slice(6, 8)}${compact.slice(4, 6)}${compact.slice(2, 4)}`;
+  const origin = originCode.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  const destination = destinationCode.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  const base = `${date}${origin}-${destination}`;
+  return collision === 0 ? base : `${base}-${collision + 1}`;
+}
 
 export function isFinalDeliveryHub(destinationZoneBranchId: string | null | undefined, receivingHubId: string): boolean {
   return Boolean(destinationZoneBranchId && destinationZoneBranchId === receivingHubId);
@@ -933,23 +944,28 @@ export async function createTrip(input: CreateTripInput, actor: Principal): Prom
     driverName = driver!.name;
   }
 
-  const [row] = await db
-    .insert(trip)
-    .values({
-      id: prefixedId("trp"),
-      code: mintCode("TR"),
-      vehicleRegistration: input.vehicleRegistration.trim().toUpperCase(),
-      driverId: input.driverId ?? null,
-      driverName,
-      originHubId,
-      destHubId: input.destHubId,
-      branchId: originHubId,
-      route: input.route ?? `${origin!.code} → ${dest!.code}`,
-      status: "planned",
-      createdByName: actor.name,
-      ...vehicle,
-    })
-    .returning();
+  let collision = 0;
+  const { result: [row] } = await insertWithFreshCode(
+    "transport_trip",
+    () => tripCodeFor(origin!.code, dest!.code, new Date(), collision++),
+    (code) => db
+      .insert(trip)
+      .values({
+        id: prefixedId("trp"),
+        code,
+        vehicleRegistration: input.vehicleRegistration.trim().toUpperCase(),
+        driverId: input.driverId ?? null,
+        driverName,
+        originHubId,
+        destHubId: input.destHubId,
+        branchId: originHubId,
+        route: input.route ?? `${origin!.code} → ${dest!.code}`,
+        status: "planned",
+        createdByName: actor.name,
+        ...vehicle,
+      })
+      .returning(),
+  );
   return row!;
 }
 

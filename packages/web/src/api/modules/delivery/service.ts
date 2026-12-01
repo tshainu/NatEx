@@ -1316,9 +1316,10 @@ export interface DispatchReviewStop {
 
 export interface RunsheetDispatchReviewResult {
   runsheet: Pick<RunsheetRow, "id" | "code" | "riderName">;
-  ready: { awb: string; status: string }[];
+  ready: { awb: string; status: string; codAmountCents: number; freightAmountCents: number }[];
   blocked: DispatchReviewStop[];
   dispatchBlock: { reason: string; correction: string } | null;
+  cash: { codCents: number; deliveryCents: number; totalCents: number };
 }
 
 /** Read-only preflight for branch, status, retry and rider dispatch gates. */
@@ -1379,7 +1380,12 @@ export async function reviewRunsheetDispatch(
       blocked.push({ awb: item.awb, status: parcel.status, reason: readiness.reason!, correction: readiness.correction! });
       continue;
     }
-    ready.push({ awb: item.awb, status: parcel.status });
+    ready.push({
+      awb: item.awb,
+      status: parcel.status,
+      codAmountCents: item.codAmountCents,
+      freightAmountCents: item.freightAmountCents,
+    });
   }
 
   let dispatchBlock: RunsheetDispatchReviewResult["dispatchBlock"] = null;
@@ -1399,6 +1405,11 @@ export async function reviewRunsheetDispatch(
     ready,
     blocked,
     dispatchBlock,
+    cash: {
+      codCents: ready.reduce((total, item) => total + item.codAmountCents, 0),
+      deliveryCents: ready.reduce((total, item) => total + item.freightAmountCents, 0),
+      totalCents: ready.reduce((total, item) => total + item.codAmountCents + item.freightAmountCents, 0),
+    },
   };
 }
 
