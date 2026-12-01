@@ -109,6 +109,9 @@ const deliverySummary = opsProc
       freightDueCents: runsheetItem.freightAmountCents,
       freightCollectedCents: freightEntry.amountCents,
       freightReconciled: freightReconciliation.id,
+      freightPayer: freightCharge.payer,
+      freightChargeCents: freightCharge.amountCents,
+      freightAdditionalAmountCents: freightCharge.additionalAmountCents,
       additionalAmountCents: parcel.additionalAmountCents,
       additionalAmountReason: parcel.additionalAmountReason,
     }).from(deliveryAttempt)
@@ -128,9 +131,18 @@ const deliverySummary = opsProc
       const codDueCents = Number(row.codDueCents ?? 0);
       const freightDueTotalCents = Number(row.freightDueCents ?? 0);
       const additionalAmountCents = Number(row.additionalAmountCents ?? 0);
-      const deliveryFeeDueCents = Math.max(0, freightDueTotalCents - additionalAmountCents);
+      const senderPaidAtCounter = row.freightPayer === "sender";
+      const deliveryFeeDueCents = senderPaidAtCounter ? 0 : Math.max(0, freightDueTotalCents - additionalAmountCents);
+      const additionalDueCents = senderPaidAtCounter ? 0 : additionalAmountCents;
       const codCollectedCents = Number(row.codCollectedCents ?? 0);
       const freightCollectedCents = Number(row.freightCollectedCents ?? 0);
+      const counterPaidCents = senderPaidAtCounter ? freightCollectedCents : 0;
+      const counterFreightCents = senderPaidAtCounter
+        ? Math.max(0, Number(row.freightChargeCents ?? 0) - Number(row.freightAdditionalAmountCents ?? additionalAmountCents))
+        : 0;
+      const counterAdditionalCents = senderPaidAtCounter
+        ? Math.min(additionalAmountCents, Math.max(0, counterPaidCents - counterFreightCents))
+        : 0;
       return {
         ...row,
         branchName: row.branchId ? branchNames.get(row.branchId) ?? row.branchId : "Unassigned",
@@ -138,12 +150,16 @@ const deliverySummary = opsProc
         codDueCents,
         deliveryFeeDueCents,
         additionalAmountCents,
-        totalCollectableCents: codDueCents + deliveryFeeDueCents + additionalAmountCents,
+        additionalDueCents,
+        counterPaidCents,
+        counterFreightCents,
+        counterAdditionalCents,
+        totalCollectableCents: codDueCents + deliveryFeeDueCents + additionalDueCents,
         codCollectedCents,
-        deliveryFeeCollectedCents: freightCollectedCents,
-        additionalCollectedCents: Math.min(additionalAmountCents, freightCollectedCents),
-        totalCollectedCents: codCollectedCents + freightCollectedCents,
-        outstandingCents: Math.max(0, codDueCents + freightDueTotalCents - codCollectedCents - freightCollectedCents),
+        deliveryFeeCollectedCents: senderPaidAtCounter ? 0 : freightCollectedCents,
+        additionalCollectedCents: senderPaidAtCounter ? 0 : Math.min(additionalAmountCents, freightCollectedCents),
+        totalCollectedCents: codCollectedCents + (senderPaidAtCounter ? 0 : freightCollectedCents),
+        outstandingCents: Math.max(0, codDueCents + deliveryFeeDueCents + additionalDueCents - codCollectedCents - (senderPaidAtCounter ? 0 : freightCollectedCents)),
         codHandoverStatus: row.codCollectedCents == null ? "Not collected" : row.codDepositId ? "Handed over to hub" : "Not handed over",
         freightHandoverStatus: row.freightCollectedCents == null ? "Not collected" : row.freightReconciled ? "Reconciled" : "Collected; hub handover not recorded",
       };
