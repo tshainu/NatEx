@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { db } from "../../database";
-import { branch, user, otpChallenge, refreshToken } from "../../database/schema/identity";
+import { branch, region, regionBranch, user, otpChallenge, refreshToken } from "../../database/schema/identity";
 import {
   REFRESH_TTL_SECONDS,
   decodeRefreshSessionState,
@@ -649,6 +649,48 @@ export async function revokeAllSessions(userId: string): Promise<void> {
 export async function listBranches(options: { includeInactive?: boolean } = {}) {
   if (options.includeInactive) return db.select().from(branch).orderBy(branch.code);
   return db.select().from(branch).where(eq(branch.status, "active")).orderBy(branch.code);
+}
+
+export async function listRegions() {
+  const [regions, memberships, branches, users] = await Promise.all([
+    db.select().from(region).orderBy(region.name),
+    db.select().from(regionBranch),
+    db.select({ id: branch.id, code: branch.code, name: branch.name, type: branch.type }).from(branch).orderBy(branch.code),
+    db.select({ id: user.id, name: user.name, roles: user.roles, role: user.role }).from(user).where(eq(user.status, "active")).orderBy(user.name),
+  ]);
+  const branchById = new Map(branches.map((row) => [row.id, row]));
+  const userById = new Map(users.map((row) => [row.id, row]));
+  return regions.map((row) => ({
+    ...row,
+    managerName: row.managerUserId ? userById.get(row.managerUserId)?.name ?? null : null,
+    branches: memberships.filter((membership) => membership.regionId === row.id).map((membership) => branchById.get(membership.branchId)).filter(Boolean),
+  }));
+}
+
+export async function createRegion(input: { name: string; managerUserId?: string | null; branchIds: string[] }) {
+  const name = input.name.trim();
+  if (name.length < 2) errors.badRequest("Region name must contain at least two characters.");
+  const selectedBranches = [...new Set(input.branchIds)];
+  if (selectedBranches.length === 0) errors.badRequest("Select at least one branch for the region.");
+  const validBranches = await db.select({ id: branch.id }).from(branch).where(and(inArray(branch.id, selectedBranches), eq(branch.status, "active")));
+  if (validBranches.length !== selectedBranches.length) errors.badRequest("Every selected region branch must be active.");
+  if (input.managerUserId) {
+    const [manager] = await db.select({ id: user.id, role: user.role, roles: user.roles }).from(user).where(and(eq(user.id, input.managerUserId), eq(user.status, "active")));
+    if (!manager) errors.badRequest("Select an active staff member as Regional Manager.");
+    if (!rolesOf(manager!).includes("regional_manager")) errors.badRequest("The assigned staff member must have the Regional Manager (RM) role.");
+  }
+  const [created] = await db.insert(region).values({ id: prefixedId("reg"), name, managerUserId: input.managerUserId ?? null }).returning();
+  await db.insert(regionBranch).values(selectedBranches.map((branchId) => ({ regionId: created!.id, branchId })));
+  return (await listRegions()).find((row) => row.id === created!.id)!;
+}
+
+export async function regionalManagerBranchScope(userId: string): Promise<string[]> {
+  const memberships = await db
+    .select({ branchId: regionBranch.branchId })
+    .from(regionBranch)
+    .innerJoin(region, eq(regionBranch.regionId, region.id))
+    .where(and(eq(region.managerUserId, userId), eq(region.status, "active")));
+  return [...new Set(memberships.map((row) => row.branchId))];
 }
 
 export async function getBranch(id: string) {

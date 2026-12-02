@@ -57,6 +57,13 @@
       "when": 1796042133127,
       "tag": "0007_naive_kingpin",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796178912038,
+      "tag": "0008_naive_the_stranger",
+      "breakpoints": true
     }
   ]
 }

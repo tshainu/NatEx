@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { MapPin, Plus } from "lucide-react";
 import { orpc, apiMessage } from "@/lib/api";
 import { date, coords, fromE6, toE6 } from "@/lib/format";
 import { Input, Field } from "@/components/ui/input";
@@ -99,6 +99,27 @@ export default function AdminBranches() {
       cell: (r) => coords(r.lat, r.lng),
     },
     {
+      key: "location",
+      header: "Find location",
+      width: "w-[130px]",
+      cell: (r) => {
+        const query = r.lat !== null && r.lng !== null ? `${r.lat},${r.lng}` : r.address;
+        return (
+          <a
+            className="inline-flex items-center gap-1 text-brand underline-offset-2 hover:underline"
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => event.stopPropagation()}
+            title="Open this branch location in Google Maps"
+          >
+            <MapPin className="size-4" aria-hidden />
+            Map
+          </a>
+        );
+      },
+    },
+    {
       key: "zones",
       header: "Zones",
       align: "right",
@@ -120,7 +141,7 @@ export default function AdminBranches() {
 
   return (
     <Page
-      title="Branches"
+      title="Branch Management"
       description={`The branch network. Inactive branches remain visible for history but cannot receive new work. Missing coordinates stay unknown and are skipped for distance calculations.${isAdmin ? " Open a row to edit it; the code is permanent." : ""}`}
       actions={
         isAdmin ? (

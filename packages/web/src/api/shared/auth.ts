@@ -15,7 +15,7 @@ import { isDevelopment } from "./env";
 export const ACCESS_TTL_SECONDS = 15 * 60;
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-export type Role = "rider" | "transport" | "ops" | "finance" | "admin" | "super_admin" | "nos_admin" | "gom" | "merchant" | "hr";
+export type Role = "rider" | "transport" | "ops" | "finance" | "admin" | "super_admin" | "nos_admin" | "gom" | "merchant" | "hr" | "regional_manager";
 
 export const ROLES: readonly Role[] = [
   "rider",
@@ -28,6 +28,7 @@ export const ROLES: readonly Role[] = [
   "gom",
   "merchant",
   "hr",
+  "regional_manager",
 ] as const;
 
 /** Roles that may be projected into a least-privilege mobile field session. */

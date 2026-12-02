@@ -70,6 +70,7 @@ const AS: Record<Role, Principal> = {
   merchant: principal("merchant"),
   hr: principal("hr"),
   gom: principal("gom"),
+  regional_manager: principal("regional_manager"),
 };
 const ALL_ROLES = Object.keys(AS) as Role[];
 /** Full guard evidence, for the tests that are about the table, not the guards. */

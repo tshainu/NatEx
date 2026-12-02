@@ -104,22 +104,34 @@ export default function OpsDeliverySummaryReport() {
       return sortDirection === "asc" ? result : -result;
     });
   }, [report.data?.rows, sortDirection, sortKey]);
+  const sortHeader = (label: string, key: SortKey) => ({
+    header: label,
+    sortable: true,
+    ariaSort: sortKey === key ? sortDirection === "asc" ? "ascending" as const : "descending" as const : "none" as const,
+    onSort: () => {
+      if (sortKey === key) setSortDirection((current) => current === "asc" ? "desc" : "asc");
+      else {
+        setSortKey(key);
+        setSortDirection("asc");
+      }
+    },
+  });
   const columns: Column<SummaryRow>[] = [
-    { key: "awb", header: "Tracking #", width: "w-[145px]", cell: (row) => <MonoCell>{row.awb}</MonoCell> },
-    { key: "deliveredAt", header: "Delivered", width: "w-[160px]", cell: (row) => dateTime(row.deliveredAt) },
-    { key: "receiver", header: "Recipient", width: "w-[190px]", cell: (row) => row.receivedByName ?? row.consigneeName },
-    { key: "hub", header: "Hub", width: "w-[180px]", cell: (row) => row.hubName },
-    { key: "branch", header: "Branch", width: "w-[180px]", cell: (row) => row.branchName },
-    { key: "rider", header: "Rider", width: "w-[180px]", cell: (row) => row.riderName ?? row.riderId ?? "—" },
+    { key: "awb", ...sortHeader("Tracking #", "awb"), width: "w-[145px]", cell: (row) => <MonoCell>{row.awb}</MonoCell> },
+    { key: "deliveredAt", ...sortHeader("Delivered", "deliveredAt"), width: "w-[160px]", cell: (row) => dateTime(row.deliveredAt) },
+    { key: "receiver", ...sortHeader("Recipient", "receiver"), width: "w-[190px]", cell: (row) => row.receivedByName ?? row.consigneeName },
+    { key: "hub", ...sortHeader("Hub", "hub"), width: "w-[180px]", cell: (row) => row.hubName },
+    { key: "branch", ...sortHeader("Branch", "branch"), width: "w-[180px]", cell: (row) => row.branchName },
+    { key: "rider", ...sortHeader("Rider", "rider"), width: "w-[180px]", cell: (row) => row.riderName ?? row.riderId ?? "—" },
     { key: "cod", header: "COD due", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.codDueCents) },
     { key: "delivery", header: "Delivery fee due", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.deliveryFeeDueCents) },
     { key: "additional", header: "Additional amount due", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.additionalDueCents) },
     { key: "counterFreight", header: "Delivery fee paid at counter", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.counterFreightCents) },
     { key: "counterAdditional", header: "Additional paid at counter", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.counterAdditionalCents) },
     { key: "counterPaid", header: "Paid at counter", align: "right", className: "font-mono font-semibold tabular-nums", cell: (row) => money(row.counterPaidCents) },
-    { key: "collectable", header: "Total collectable", align: "right", className: "font-mono font-semibold tabular-nums", cell: (row) => money(row.totalCollectableCents) },
+    { key: "collectable", ...sortHeader("Total collectable", "collectable"), align: "right", className: "font-mono font-semibold tabular-nums", cell: (row) => money(row.totalCollectableCents) },
     { key: "collected", header: "Total collected", align: "right", className: "font-mono font-semibold tabular-nums", cell: (row) => money(row.totalCollectedCents) },
-    { key: "outstanding", header: "Outstanding", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.outstandingCents) },
+    { key: "outstanding", ...sortHeader("Outstanding", "outstanding"), align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.outstandingCents) },
     { key: "codHandover", header: "COD handover", width: "w-[155px]", cell: (row) => row.codHandoverStatus },
     { key: "freightHandover", header: "Fee handover", width: "w-[220px]", cell: (row) => row.freightHandoverStatus },
   ];
@@ -142,8 +154,6 @@ export default function OpsDeliverySummaryReport() {
           <label className="grid min-w-[190px] gap-1 text-[11px] font-medium text-muted-foreground">Hub / branch<Select value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">All authorized branches</option>{(report.data?.branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></label>
           <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Rider<Select value={riderId} onChange={(event) => setRiderId(event.target.value)}><option value="">All riders</option>{riders.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
           <label className="grid min-w-[170px] gap-1 text-[11px] font-medium text-muted-foreground">Tracking # / Recipient<Input value={search} onChange={(event) => setSearch(event.target.value.toUpperCase())} placeholder="Search" autoComplete="off" /></label>
-          <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Sort by<Select value={sortKey} onChange={(event) => setSortKey(event.target.value as SortKey)}><option value="deliveredAt">Delivered date</option><option value="awb">Tracking #</option><option value="receiver">Recipient</option><option value="hub">Hub</option><option value="branch">Branch</option><option value="rider">Rider</option><option value="collectable">Total collectable</option><option value="outstanding">Outstanding</option></Select></label>
-          <label className="grid min-w-[120px] gap-1 text-[11px] font-medium text-muted-foreground">Order<Select value={sortDirection} onChange={(event) => setSortDirection(event.target.value as "asc" | "desc")}><option value="asc">Ascending</option><option value="desc">Descending</option></Select></label>
         </>}
       />
     </Page>

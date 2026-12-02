@@ -25,6 +25,8 @@ export interface Column<T> {
   className?: string;
   headerClassName?: string;
   ariaSort?: "ascending" | "descending" | "none";
+  sortable?: boolean;
+  onSort?: () => void;
 }
 
 export interface Pagination {
@@ -131,7 +133,17 @@ export function DataTable<T>({
                     column.headerClassName,
                   )}
                 >
-                  {column.header}
+                  {column.sortable && column.onSort ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-left transition-colors hover:text-foreground"
+                      onClick={column.onSort}
+                      aria-label={`Sort by ${typeof column.header === "string" ? column.header : column.key}`}
+                    >
+                      {column.header}
+                      <span aria-hidden className="text-[10px]">{column.ariaSort === "ascending" ? "▲" : column.ariaSort === "descending" ? "▼" : "↕"}</span>
+                    </button>
+                  ) : column.header}
                 </th>
               ))}
             </tr>

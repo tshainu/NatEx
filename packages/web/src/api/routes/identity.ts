@@ -174,6 +174,36 @@ export const listBranches = staffProc
     return identityService.listBranches({ includeInactive: input?.includeInactive });
   });
 
+export const listRegions = staffProc.handler(async ({ context }) => {
+  const regions = await identityService.listRegions();
+  const principal = context.principal;
+  if (principal.roles.some(isAdminRole) || principal.roles.some(isGlobalScope)) return regions;
+  if (principal.roles.includes("regional_manager")) {
+    return regions.filter((item) => item.managerUserId === principal.userId);
+  }
+  errors.forbidden("Regional Management access is unavailable for this account.");
+});
+
+export const createRegion = adminProc
+  .input(z.object({
+    name: z.string().trim().min(2).max(120),
+    managerUserId: z.string().min(1).nullable().optional(),
+    branchIds: z.array(z.string().min(1)).min(1).max(200),
+  }))
+  .handler(({ input, context }) =>
+    mutate(
+      context,
+      input,
+      {
+        route: "identity.createRegion",
+        entity: "identity_region",
+        entityId: () => "pending",
+        action: "identity.region_created",
+      },
+      () => identityService.createRegion(input),
+    ),
+  );
+
 /** Current staff member's branch only; used for branch-scoped Counter defaults. */
 export const myBranch = staffProc.handler(({ context }) => identityService.getBranch(context.principal.branchId));
 
@@ -316,6 +346,8 @@ export const identity = {
   switchMobileRole,
   logout,
   listBranches,
+  listRegions,
+  createRegion,
   myBranch,
   listUsers,
   listOfficialStaffOptions,

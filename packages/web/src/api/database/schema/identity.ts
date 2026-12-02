@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, primaryKey, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 /**
  * MODULE: identity — owns branches, users, roles, sessions.
@@ -31,6 +31,25 @@ export const branch = sqliteTable("identity_branch", {
     .notNull()
     .$defaultFn(() => new Date()),
 }, (t) => [index("identity_branch_parent_hub_idx").on(t.parentHubId)]);
+
+/** An admin-defined operating region containing selected branches. */
+export const region = sqliteTable("identity_region", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  managerUserId: text("manager_user_id").references(() => user.id),
+  status: text("status").notNull().default("active"),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+}, (t) => [index("identity_region_manager_idx").on(t.managerUserId)]);
+
+export const regionBranch = sqliteTable("identity_region_branch", {
+  regionId: text("region_id").notNull().references(() => region.id),
+  branchId: text("branch_id").notNull().references(() => branch.id),
+}, (t) => [
+  primaryKey({ columns: [t.regionId, t.branchId] }),
+  index("identity_region_branch_branch_idx").on(t.branchId),
+]);
 
 export const user = sqliteTable(
   "identity_user",

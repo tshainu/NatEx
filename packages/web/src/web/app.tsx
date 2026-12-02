@@ -41,6 +41,7 @@ import AdminDashboard from "./pages/admin/dashboard";
 import AdminUsers from "./pages/admin/users";
 import AdminMerchantUsers from "./pages/admin/merchant-users";
 import AdminBranches from "./pages/admin/branches";
+import AdminRegions from "./pages/admin/regions";
 import AdminZones from "./pages/admin/zones";
 import AdminRateCards from "./pages/admin/rate-cards";
 import AdminSettings from "./pages/admin/settings";
@@ -258,6 +259,9 @@ function Routes() {
       </Portal>
       <Portal path="/admin/branches">
         <AdminBranches />
+      </Portal>
+      <Portal path="/admin/regions">
+        <AdminRegions />
       </Portal>
       <Portal path="/admin/zones">
         <AdminZones />

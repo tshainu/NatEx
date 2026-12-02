@@ -52,6 +52,18 @@ const OPS: PortalConfig = {
   ],
 };
 
+const REGIONAL: PortalConfig = {
+  portal: "ops",
+  name: "Regional Management",
+  home: "/admin/regions",
+  nav: [
+    { label: "Region Management", to: "/admin/regions" },
+    { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
+    { label: "Rider performance", to: "/ops/reports/performance" },
+    { label: "Rider COD report", to: "/ops/reports/cod" },
+  ],
+};
+
 /**
  * Transport screens (§6, §7). Separated from the ops nav above because they are
  * also the whole of a transport clerk's web sidebar — the server's transport
@@ -93,7 +105,8 @@ const ADMIN: PortalConfig = {
   nav: [
     { label: "Users", to: "/admin/users" },
     { label: "Merchant users", to: "/admin/merchant-users" },
-    { label: "Branches", to: "/admin/branches" },
+    { label: "Branch Management", to: "/admin/branches" },
+    { label: "Region Management", to: "/admin/regions" },
     { label: "Rate cards", to: "/admin/rate-cards" },
     { label: "Tracking Number & Label Management", to: "/admin/awb-batches" },
   ],
@@ -107,7 +120,8 @@ const ULTIMATE_ADMIN: PortalConfig = {
     { label: "Company dashboard", to: "/admin/dashboard" },
     { label: "Users", to: "/admin/users" },
     { label: "Merchant users", to: "/admin/merchant-users" },
-    { label: "Branches", to: "/admin/branches" },
+    { label: "Branch Management", to: "/admin/branches" },
+    { label: "Region Management", to: "/admin/regions" },
     { label: "Zones", to: "/admin/zones" },
     { label: "Rate cards", to: "/admin/rate-cards" },
     { label: "Tracking Number & Label Management", to: "/admin/awb-batches" },
@@ -215,6 +229,8 @@ export function portalFor(role: Role): PortalConfig {
       return FINANCE;
     case "hr":
       return HR;
+    case "regional_manager":
+      return REGIONAL;
     case "merchant":
       return MERCHANT;
     case "rider":
@@ -279,6 +295,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   gom: "General Operation Manager",
   merchant: "Merchant",
   hr: "HR",
+  regional_manager: "Regional Manager (RM)",
 };
 
 /** Roles that may reach a given path prefix in the UI. */
@@ -301,6 +318,7 @@ export function mayVisit(role: Role, path: string): boolean {
   }
   if (path.startsWith("/admin")) {
     if (role === "admin") return !ADMIN_ONLY_PATHS.some((prefix) => path.startsWith(prefix));
+    if (role === "regional_manager") return path === "/admin/regions";
     return false;
   }
   if (path.startsWith("/finance")) return role === "finance" || role === "admin";
@@ -331,6 +349,7 @@ const PORTAL_PRIORITY: Role[] = [
   "admin",
   "finance",
   "hr",
+  "regional_manager",
   "ops",
   "merchant",
   "transport",
