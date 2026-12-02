@@ -145,7 +145,7 @@ export const baggable = staffProc
   .handler(({ context }) => transportService.baggableParcels(context.principal));
 
 export const transferPackage = transportProc
-  .input(z.object({ awb, destinationHubId: z.string().min(1), reason: z.string().trim().min(5).max(400) }))
+  .input(z.object({ awbs: z.array(awb).min(1).max(100), destinationHubId: z.string().min(1), reason: z.string().trim().min(5).max(400) }))
   .handler(({ input, context }) =>
     mutate(
       context,
@@ -153,10 +153,10 @@ export const transferPackage = transportProc
       {
         route: "transport.transferPackage",
         entity: "parcels_parcel_transfer",
-        entityId: (r) => (r as { transfer: { id: string } }).transfer.id,
-        action: "parcel.transferred",
+        entityId: (r) => (r as { results: Array<{ transferId?: string }> }).results.map((item) => item.transferId ?? "rejected").join(","),
+        action: "parcels.transferred",
       },
-      () => transportService.transferPackage(input, context.principal),
+      () => transportService.transferPackages(input, context.principal),
     ),
   );
 

@@ -177,6 +177,33 @@ export async function transferPackage(
   return { parcel: row!, transfer: transfer!, sourceHubName: source!.name, destinationHubName: destination!.name };
 }
 
+export interface TransferBatchResult {
+  destinationHubName: string | null;
+  results: Array<{ awb: string; outcome: "transferred" | "rejected"; reason?: string; transferId?: string }>;
+}
+
+/** Process a scan burst independently so one invalid label does not hide valid transfers. */
+export async function transferPackages(
+  input: { awbs: string[]; destinationHubId: string; reason: string },
+  actor: Principal,
+): Promise<TransferBatchResult> {
+  const results: TransferBatchResult["results"] = [];
+  let destinationHubName: string | null = null;
+  const awbs = [...new Set(input.awbs.map((value) => value.trim().toUpperCase()).filter(Boolean))];
+
+  for (const awb of awbs) {
+    try {
+      const result = await transferPackage({ awb, destinationHubId: input.destinationHubId, reason: input.reason }, actor);
+      destinationHubName = result.destinationHubName;
+      results.push({ awb, outcome: "transferred", transferId: result.transfer.id });
+    } catch (error) {
+      results.push({ awb, outcome: "rejected", reason: error instanceof Error ? error.message : "The parcel transfer was rejected." });
+    }
+  }
+
+  return { destinationHubName, results };
+}
+
 async function completeTransfer(parcelId: string, destinationHubId: string, actor: Principal) {
   const open = await activeTransferForParcel(parcelId);
   if (!open || open.destinationHubId !== destinationHubId) return;
