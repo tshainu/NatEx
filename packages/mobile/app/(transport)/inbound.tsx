@@ -30,7 +30,7 @@ export default function InboundScreen() {
 
   return (
     <Screen
-      inTabs
+
       refreshing={inbound.isRefetching}
       onRefresh={() => {
         void inbound.refetch();

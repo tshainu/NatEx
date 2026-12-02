@@ -116,7 +116,7 @@ export default function TripScreen() {
 
   return (
     <Screen
-      inTabs
+
       footer={footer}
       refreshing={detail.isRefetching}
       onRefresh={() => {

@@ -48,6 +48,7 @@ export default function TransportTripsScreen() {
   const [contactPhone, setContactPhone] = React.useState("");
   const [arrival, setArrival] = React.useState("");
   const [station, setStation] = React.useState("");
+  const [showArrived, setShowArrived] = React.useState(false);
   const isBus = vehicleType === "bus";
   const arrivalAt = nextColomboTime(arrival);
   const missing = [
@@ -125,15 +126,15 @@ export default function TransportTripsScreen() {
 
   return (
     <Screen
-      inTabs
+
       footer={footer}
-      floatingAction={!creating ? <Button title="New trip" onPress={() => setCreating(true)} style={styles.floatingButton} /> : undefined}
+      floatingAction={!creating && !showArrived ? <Button title="New trip" onPress={() => setCreating(true)} style={styles.floatingButton} /> : undefined}
       refreshing={board.isRefetching}
       onRefresh={() => void board.refetch()}
     >
-      <ScreenHeader title="Transport" subtitle="Active trips from or arriving at this hub" />
+      <ScreenHeader title="Transport" subtitle={showArrived ? "Vehicles that have reached this hub" : "Active trips from or arriving at this hub"} right={<Pressable onPress={() => { setShowArrived((current) => !current); setCreating(false); }} style={[styles.viewToggle, { borderColor: colors.border, backgroundColor: colors.surface }]}><Body color={colors.primary}>{showArrived ? "Active" : "Arrived"}</Body></Pressable>} />
 
-      {board.data ? (
+      {board.data && !showArrived ? (
         <StatRow>
           <Stat label="Planned" value={activeCounts.planned} />
           <Stat
@@ -145,7 +146,9 @@ export default function TransportTripsScreen() {
         </StatRow>
       ) : null}
 
-      {creating ? (
+      {showArrived ? <Section>{allTrips.filter((trip) => trip.status === "arrived").length === 0 ? <Empty title="No arrived vehicles" detail="Arrived vehicles will appear here after they reach the hub." /> : allTrips.filter((trip) => trip.status === "arrived").map((trip) => <Card key={trip.id} accessibilityLabel={`Open trip ${trip.code}`} onPress={() => router.push(`/(transport)/trip/${trip.id}`)}><View style={styles.cardTop}><View style={styles.flex}><Title>{trip.code}</Title><Small>{trip.originHubName} → {trip.destHubName}</Small></View><LifecyclePill status={trip.status} /></View><Mono>{trip.vehicleRegistration}</Mono><View style={styles.cardBottom}><Badge>{plural(trip.bagCount, "bag")}</Badge><Badge>{plural(trip.parcelCount, "parcel")}</Badge></View><Small>Arrived {since(trip.arrivedAt ?? trip.createdAt)}</Small></Card>)}</Section> : null}
+
+      {!showArrived && creating ? (
         <Card>
           <Label>Vehicle type</Label>
           <View style={styles.chips}>
@@ -269,14 +272,14 @@ export default function TransportTripsScreen() {
         </Panel>
       ) : null}
 
-      {board.isSuccess && trips.length === 0 ? (
+      {!showArrived && board.isSuccess && trips.length === 0 ? (
         <Empty
           title="No trips"
           detail="Only planned, loading, and departed vehicles are shown here. Tap Arrived to review completed arrivals."
         />
       ) : null}
 
-      <Section>
+      {!showArrived ? <Section>
         {trips.map((trip) => {
           const outstanding = trip.bagCount - trip.bagsReceived;
           return (
@@ -315,7 +318,7 @@ export default function TransportTripsScreen() {
             </Card>
           );
         })}
-      </Section>
+      </Section> : null}
     </Screen>
   );
 }
@@ -364,4 +367,5 @@ const styles = StyleSheet.create({
   cardTop: { flexDirection: "row", alignItems: "flex-start", gap: Space.unit },
   cardBottom: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: Space.unit },
   floatingButton: { width: 142, borderRadius: Space.radiusPill },
+  viewToggle: { minHeight: 40, paddingHorizontal: 12, borderWidth: 1, borderRadius: 12, justifyContent: "center" },
 });

@@ -19,7 +19,7 @@ export const openRideStart = riderProc.input(z.object({
   action: "rider.open_ride_started",
 }, () => service.startOpenRide(input, context.principal)));
 
-export const openRideEnd = riderProc.input(z.object({ rideId: z.string().min(1), ...gps.shape })).handler(({ context, input }) => mutate(context, input, {
+export const openRideEnd = riderProc.input(z.object({ rideId: z.string().min(1), endReason: z.string().trim().min(1).max(500), ...gps.shape })).handler(({ context, input }) => mutate(context, input, {
   route: "riderOperations.openRideEnd",
   entity: "rider_open_ride",
   entityId: () => input.rideId,

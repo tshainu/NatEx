@@ -22,13 +22,14 @@ module.exports = ({ config = {} } = {}) => {
       },
       plugins: [
         ...(expo.plugins ?? []),
+        "@react-native-community/datetimepicker",
         ["expo-location", { locationAlwaysAndWhenInUsePermission: "NatEx records your route while you are clocked in, including when the app is in the background." }],
       ],
       extra: { ...expo.extra, appVariant: "field" },
     };
   }
 
-  let plugins = expo.plugins ?? [];
+  let plugins = [...(expo.plugins ?? []), "@react-native-community/datetimepicker"];
   plugins = withPluginOptions(plugins, "expo-splash-screen", (options) => ({
     ...options,
     image: "./assets/merchant/splash.png",

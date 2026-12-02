@@ -36,6 +36,8 @@ interface ScreenProps {
   refreshing?: boolean;
   /** Turn the scroll view off for screens that own their own list. */
   scroll?: boolean;
+  /** Reduce the pinned action area's extra spacing for dense form screens. */
+  compactFooter?: boolean;
 }
 
 export function Screen({
@@ -46,6 +48,7 @@ export function Screen({
   onRefresh,
   refreshing = false,
   scroll = true,
+  compactFooter = false,
 }: ScreenProps) {
   const colors = useColors();
   const riderDrawer = useRiderDrawer();
@@ -97,7 +100,7 @@ export function Screen({
               const nextHeight = Math.ceil(event.nativeEvent.layout.height);
               setFooterHeight((current) => current === nextHeight ? current : nextHeight);
             }}
-            style={[styles.footer, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Math.max(Space.page, insets.bottom + Space.unit) }]}
+            style={[styles.footer, compactFooter ? styles.compactFooter : null, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: compactFooter ? Math.max(Space.unit, insets.bottom) : Math.max(Space.page, insets.bottom + Space.unit) }]}
           >
             {footer}
           </View>
@@ -177,6 +180,7 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  compactFooter: { padding: Space.unit, paddingTop: Space.unit },
   floating: {
     position: "absolute",
     right: Space.page,

@@ -2,7 +2,6 @@ import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { RoleGate } from "../../components/natex/role-gate";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
-import { AnimatedWaveTabBar } from "../../components/natex/animated-wave-tab-bar";
 import { useColors } from "../../hooks/use-colors";
 
 /**
@@ -24,7 +23,7 @@ export default function TransportLayout() {
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.mutedForeground,
         }}
-        tabBar={(props) => <AnimatedWaveTabBar {...props} />}
+        tabBar={() => null}
       >
         <Tabs.Screen
           name="index"
@@ -65,15 +64,7 @@ export default function TransportLayout() {
             ),
           }}
         />
-        <Tabs.Screen
-          name="arrived"
-          options={{
-            title: "Arrived",
-            tabBarIcon: ({ size, focused }) => (
-              <Ionicons name={focused ? "checkmark-circle" : "checkmark-circle-outline"} size={size} color={focused ? colors.primary : colors.mutedForeground} />
-            ),
-          }}
-        />
+        <Tabs.Screen name="arrived" options={{ href: null }} />
         <Tabs.Screen name="ops" options={{ href: null }} />
         {/* Detail screens — pushed from a card, never in the tab bar. */}
         <Tabs.Screen name="bag/[id]" options={{ href: null }} />

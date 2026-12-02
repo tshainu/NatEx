@@ -85,7 +85,7 @@ export default function TransportBagsScreen() {
 
   return (
     <Screen
-      inTabs
+
       footer={footer}
       floatingAction={!creating ? <Button title="New bag" onPress={() => setCreating(true)} style={styles.floatingButton} /> : undefined}
       refreshing={bags.isRefetching}

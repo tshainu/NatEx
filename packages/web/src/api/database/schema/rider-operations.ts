@@ -18,6 +18,7 @@ export const openRide = sqliteTable(
     startLatE6: integer("start_lat_e6"),
     startLngE6: integer("start_lng_e6"),
     endedAt: integer("ended_at", { mode: "timestamp" }),
+    endReason: text("end_reason"),
     endLatE6: integer("end_lat_e6"),
     endLngE6: integer("end_lng_e6"),
     endedById: text("ended_by_id"),

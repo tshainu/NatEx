@@ -52,12 +52,14 @@ export async function startOpenRide(input: { rideType: OpenRideType; reason?: st
   }
 }
 
-export async function endOpenRide(input: { rideId: string; latitude: number; longitude: number }, actor: Principal) {
+export async function endOpenRide(input: { rideId: string; endReason: string; latitude: number; longitude: number }, actor: Principal) {
   assertRider(actor);
   validateCoordinates(input.latitude, input.longitude);
+  const endReason = input.endReason.trim();
+  if (!endReason) errors.badRequest("Select a reason for ending the Open ride.");
   const [ride] = await db.select().from(openRide).where(and(eq(openRide.id, input.rideId), eq(openRide.riderId, actor.userId), eq(openRide.status, "open"))).limit(1);
   if (!ride) errors.notFound("Open ride");
-  const [updated] = await db.update(openRide).set({ status: "closed", endedAt: new Date(), endLatE6: Math.round(input.latitude * 1e6), endLngE6: Math.round(input.longitude * 1e6), endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
+  const [updated] = await db.update(openRide).set({ status: "closed", endedAt: new Date(), endReason, endLatE6: Math.round(input.latitude * 1e6), endLngE6: Math.round(input.longitude * 1e6), endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
   if (!updated) errors.conflict("This Open ride was already ended.");
   return updated!;
 }

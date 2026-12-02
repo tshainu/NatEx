@@ -15,7 +15,7 @@ const ACTIONS = [
 export default function TransportOpsScreen() {
   const colors = useColors();
   return (
-    <Screen inTabs>
+    <Screen>
       <ScreenHeader title="Ops" subtitle="Hub operations" />
       {ACTIONS.map(([title, detail, icon, href]) => (
         <Card key={title} onPress={() => router.push(href)} accessibilityLabel={`Open ${title}`}>

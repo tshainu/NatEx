@@ -155,6 +155,8 @@ export default function RiderLayout() {
         <Tabs.Screen name="enroll-merchant" options={{ href: null }} />
         <Tabs.Screen name="route" options={{ href: null }} />
         <Tabs.Screen name="open-ride" options={{ href: null }} />
+        <Tabs.Screen name="my-runsheets" options={{ href: null }} />
+        <Tabs.Screen name="my-runsheet/[id]" options={{ href: null }} />
         <Tabs.Screen name="transport" options={{ href: null }} />
         <Tabs.Screen name="ops" options={{ href: null }} />
         <Tabs.Screen name="ops-bags" options={{ href: null }} />

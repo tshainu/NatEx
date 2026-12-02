@@ -141,7 +141,7 @@ export default function ReceiveScreen() {
 
   return (
     <Screen
-      inTabs
+
       footer={footer}
       refreshing={detail.isRefetching}
       onRefresh={() => void detail.refetch()}

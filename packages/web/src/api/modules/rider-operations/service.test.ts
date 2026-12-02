@@ -27,7 +27,7 @@ describe("Open ride safety contract", () => {
     const started = await service.startOpenRide({ rideType: "marketing", place: "Colombo office", latitude: 6.9271, longitude: 79.8612, clientId: "client-start-001" }, actor);
     expect(started.startLatE6).toBe(6_927_100);
     expect(started.startLngE6).toBe(79_861_200);
-    const ended = await service.endOpenRide({ rideId: started.id, latitude: 6.93, longitude: 79.87 }, actor);
+    const ended = await service.endOpenRide({ rideId: started.id, endReason: "Trip completed", latitude: 6.93, longitude: 79.87 }, actor);
     expect(ended.status).toBe("closed");
     expect(ended.endLatE6).toBe(6_930_000);
     expect(ended.endLngE6).toBe(79_870_000);

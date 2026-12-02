@@ -1,0 +1,1 @@
+ALTER TABLE `rider_open_ride` ADD `end_reason` text;
