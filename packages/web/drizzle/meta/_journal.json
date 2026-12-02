@@ -78,6 +78,13 @@
       "when": 1796186918355,
       "tag": "0010_simple_james_howlett",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796216337911,
+      "tag": "0011_bouncy_absorbing_man",
+      "breakpoints": true
     }
   ]
 }

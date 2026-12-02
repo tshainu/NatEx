@@ -41,6 +41,7 @@ import { transport } from "./routes/transport";
 import { transportReport } from "./routes/transport-report";
 import { awbBatches } from "./routes/awb-batches";
 import { riderGps } from "./routes/rider-gps";
+import { riderOperations } from "./routes/rider-operations";
 import { registerPublicLocationsRoute } from "./routes/public-locations";
 import { problemResponse, problem } from "./shared/errors";
 import { listBranches } from "./modules/identity/service";
@@ -90,6 +91,7 @@ export const router = {
   dashboard,
   awbBatches,
   riderGps,
+  riderOperations,
 };
 
 export type AppRouter = typeof router;

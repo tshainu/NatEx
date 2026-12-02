@@ -1,32 +1,44 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import Svg, { Circle, Polyline } from "react-native-svg";
-import { Screen, ScreenHeader } from "../../components/natex/screen";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Svg, { Rect } from "react-native-svg";
+import { Button } from "../../components/natex/button";
 import { Card, Panel } from "../../components/natex/card";
+import { Input } from "../../components/natex/input";
+import { Screen, ScreenHeader } from "../../components/natex/screen";
 import { Body, Label, Small, Title } from "../../components/natex/text";
-import { orpc } from "../../lib/api";
+import { apiMessage, orpc } from "../../lib/api";
 import { useColors } from "../../hooks/use-colors";
 
 function isoDate(value: Date) { return value.toISOString().slice(0, 10); }
-function time(value?: string | Date | null) { return value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"; }
+function monthStart() { const d = new Date(); d.setDate(1); return isoDate(d); }
+function km(value: number) { return (value / 1000).toFixed(2); }
+function rideLabel(value: string) { return value === "runsheet" ? "Runsheet" : value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
 
 export default function RiderRouteScreen() {
   const colors = useColors();
-  const [selected, setSelected] = useState(isoDate(new Date()));
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, index) => { const d = new Date(`${selected}T00:00:00`); d.setDate(d.getDate() - (6 - index)); return isoDate(d); }), [selected]);
-  const daily = useQueries({ queries: dates.map((workDate) => orpc.riderGps.own.queryOptions({ input: { workDate } })) });
-  const result = daily[6];
-  const points = result?.data?.points ?? [];
-  const coords = points.map((point) => ({ x: point.longitude, y: point.latitude }));
-  const minX = Math.min(...coords.map((p) => p.x), 0), maxX = Math.max(...coords.map((p) => p.x), 1), minY = Math.min(...coords.map((p) => p.y), 0), maxY = Math.max(...coords.map((p) => p.y), 1);
-  const line = coords.map((p) => `${20 + ((p.x - minX) / Math.max(0.00001, maxX - minX)) * 280},${20 + (1 - (p.y - minY) / Math.max(0.00001, maxY - minY)) * 180}`).join(" ");
-  const shift = (days: number) => { const d = new Date(`${selected}T00:00:00`); d.setDate(d.getDate() + days); setSelected(isoDate(d)); };
-  return <Screen><ScreenHeader title="Running chart" subtitle="Daily trip start, end and distance" />
-    <Card style={styles.dateCard}><Pressable onPress={() => shift(-1)}><Body color={colors.primary}>‹</Body></Pressable><View style={styles.dateCenter}><Label>SELECTED DATE</Label><Title>{selected}</Title></View><Pressable onPress={() => shift(1)}><Body color={colors.primary}>›</Body></Pressable></Card>
-    <Panel><Label>DAILY RUNNING SUMMARY</Label><View style={styles.table}><View style={styles.row}><Small style={styles.dateCol}>DATE</Small><Small>START</Small><Small>END</Small><Small>KM</Small></View>{dates.map((date, index) => { const day = daily[index].data?.day; return <Pressable key={date} onPress={() => setSelected(date)} style={[styles.row, date === selected && { backgroundColor: `${colors.primary}12` }]}><Body style={styles.dateCol}>{date}</Body><Body>{time(day?.clockInAt)}</Body><Body>{time(day?.clockOutAt)}</Body><Body>{((day?.distanceMeters ?? 0) / 1000).toFixed(2)}</Body></Pressable>; })}</View></Panel>
-    <Card style={styles.summary}><Label color={colors.primary}>SELECTED DAY</Label><Title>{((result?.data?.day?.distanceMeters ?? 0) / 1000).toFixed(2)} km</Title><Small>{time(result?.data?.day?.clockInAt)} – {time(result?.data?.day?.clockOutAt)} · {result?.data?.day?.acceptedPoints ?? 0} accepted points</Small></Card>
-    <Panel style={styles.mapCard}><View style={styles.mapHeader}><Title>Visited route</Title><Pressable onPress={() => void result?.refetch()}><Body color={colors.primary}>Refresh</Body></Pressable></View><View style={[styles.canvas, { backgroundColor: "#E8F1E7" }]}>{line ? <Svg width="100%" height="100%" viewBox="0 0 320 220"><Polyline points={line} fill="none" stroke={colors.primary} strokeWidth="5" strokeLinejoin="round" strokeLinecap="round" /><Circle cx={Number(line.split(" ")[0]?.split(",")[0] ?? 20)} cy={Number(line.split(" ")[0]?.split(",")[1] ?? 20)} r="7" fill="#fff" stroke={colors.primary} strokeWidth="4" /><Circle cx={Number(line.split(" ").at(-1)?.split(",")[0] ?? 300)} cy={Number(line.split(" ").at(-1)?.split(",")[1] ?? 200)} r="7" fill="#F59E0B" stroke="#fff" strokeWidth="3" /></Svg> : <Small>No accepted GPS points for this date.</Small>}</View><Small>Routes use accepted GPS points; the server filters inaccurate and unrealistic jumps.</Small></Panel>
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(isoDate(new Date()));
+  const [draftFrom, setDraftFrom] = useState(from);
+  const [draftTo, setDraftTo] = useState(to);
+  const gps = useQuery({ ...orpc.riderGps.report.queryOptions({ input: { from, to } }), retry: false });
+  const rides = useQuery({ ...orpc.riderOperations.openRideOwn.queryOptions({ input: { from, to } }), retry: false });
+  const entries = useMemo(() => {
+    const rows = (gps.data ?? []).map((row) => ({ date: row.day.workDate, type: "runsheet", distanceMeters: row.day.distanceMeters, start: row.day.clockInAt, end: row.day.clockOutAt }));
+    for (const ride of rides.data ?? []) rows.push({ date: isoDate(new Date(ride.startedAt)), type: ride.rideType, distanceMeters: ride.distanceMeters, start: ride.startedAt, end: ride.endedAt });
+    return rows.sort((a, b) => a.date.localeCompare(b.date) || String(a.start).localeCompare(String(b.start)));
+  }, [gps.data, rides.data]);
+  const daily = useMemo(() => Object.entries(entries.reduce<Record<string, number>>((result, row) => { result[row.date] = (result[row.date] ?? 0) + row.distanceMeters; return result; }, {})).map(([date, distanceMeters]) => ({ date, distanceMeters })), [entries]);
+  const max = Math.max(...daily.map((row) => row.distanceMeters), 1);
+  const total = entries.reduce((sum, row) => sum + row.distanceMeters, 0);
+  const applyRange = () => { if (draftFrom <= draftTo) { setFrom(draftFrom); setTo(draftTo); } };
+  return <Screen><ScreenHeader title="Running chart" subtitle="Kilometres by date and ride type" />
+    <Card><Label>DATE RANGE</Label><View style={styles.range}><Input label="From" value={draftFrom} onChangeText={setDraftFrom} placeholder="YYYY-MM-DD" /><Input label="To" value={draftTo} onChangeText={setDraftTo} placeholder="YYYY-MM-DD" /></View><Button title="Apply date range" variant="secondary" onPress={applyRange} /></Card>
+    {gps.isError || rides.isError ? <Panel><Body color={colors.statusWarn}>{apiMessage(gps.error ?? rides.error, "Could not load the running chart.")}</Body></Panel> : null}
+    <Card style={{ borderColor: colors.primary, borderWidth: 1 }}><Label color={colors.primary}>TOTAL RUNNING</Label><Title>{km(total)} km</Title><Small>{from} to {to}</Small></Card>
+    <Panel><View style={styles.panelHeader}><Label>KM GRAPH</Label><Small>{daily.length} active dates</Small></View>{daily.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><Svg width={Math.max(340, daily.length * 42)} height={190} viewBox={`0 0 ${Math.max(340, daily.length * 42)} 190`}>{daily.map((row, index) => { const height = Math.max(4, row.distanceMeters / max * 130); return <Rect key={row.date} x={index * 42 + 12} y={150 - height} width={24} height={height} rx={6} fill={colors.primary} />; })}</Svg></ScrollView> : <Small>No accepted running distance in this range.</Small>}<Small>Each bar represents the combined kilometres recorded for that date.</Small></Panel>
+    <Panel><Label>RIDE REGISTER</Label>{entries.length ? entries.map((row, index) => <View key={`${row.date}-${row.start}-${index}`} style={styles.row}><View style={styles.flex}><Body>{row.date}</Body><Small>{rideLabel(row.type)}{row.end ? ` · ${new Date(row.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}–${new Date(row.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : " · In progress"}</Small></View><Body color={colors.primary}>{km(row.distanceMeters)} km</Body></View>) : <Small>No rides recorded in this range.</Small>}</Panel>
   </Screen>;
 }
-const styles = StyleSheet.create({ dateCard: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 12 }, dateCenter: { alignItems: "center", gap: 2 }, table: { marginTop: 10 }, row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 9, paddingHorizontal: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(128,128,128,0.3)" }, dateCol: { width: 92 }, summary: { gap: 5 }, mapCard: { gap: 10 }, mapHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, canvas: { height: 240, borderRadius: 16, alignItems: "center", justifyContent: "center", overflow: "hidden" } });
+
+const styles = StyleSheet.create({ flex: { flex: 1 }, range: { flexDirection: "row", gap: 10 }, panelHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(128,128,128,0.3)" } });

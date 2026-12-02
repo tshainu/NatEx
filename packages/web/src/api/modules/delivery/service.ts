@@ -9,6 +9,7 @@ import {
   runsheet,
   runsheetItem,
 } from "../../database/schema/delivery";
+import { localDeliveryApproval } from "../../database/schema/rider-operations";
 import { prefixedId } from "../../shared/ulid";
 import { insertWithFreshCode, mintDocumentCode } from "../../shared/codes";
 import { errors, fail, problem } from "../../shared/errors";
@@ -1348,6 +1349,11 @@ export async function reviewRunsheetDispatch(
     .select()
     .from(runsheetItem)
     .where(and(eq(runsheetItem.runsheetId, sheet!.id), eq(runsheetItem.state, "pending")));
+  const localApprovals = await db
+    .select({ runsheetItemId: localDeliveryApproval.runsheetItemId, status: localDeliveryApproval.status })
+    .from(localDeliveryApproval)
+    .where(eq(localDeliveryApproval.runsheetId, sheet!.id));
+  const approvalByItem = new Map(localApprovals.map((approval) => [approval.runsheetItemId, approval.status]));
   const ready: RunsheetDispatchReviewResult["ready"] = [];
   const blocked: DispatchReviewStop[] = [];
   let codCents = 0;
@@ -1358,6 +1364,16 @@ export async function reviewRunsheetDispatch(
   const localDelivery = sheet!.routeMethod?.startsWith("local_delivery") ?? false;
 
   for (const item of pending) {
+    const approvalStatus = approvalByItem.get(item.id);
+    if (approvalStatus && approvalStatus !== "approved") {
+      blocked.push({
+        awb: item.awb,
+        status: "Local delivery approval pending",
+        reason: approvalStatus === "rejected" ? "This rider-created local-delivery stop was rejected by the hub manager." : "This rider-created local-delivery stop is awaiting hub-manager approval.",
+        correction: approvalStatus === "rejected" ? "Remove the rejected stop or create a new approved local-delivery booking." : "Approve the local-delivery stop in NOS before dispatching.",
+      });
+      continue;
+    }
     const parcel = await getParcelByAwb(item.awb);
     if (!parcel) {
       blocked.push({

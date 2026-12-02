@@ -9,7 +9,7 @@ import {
   View,
   Pressable,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Space } from "../../constants/theme";
 import { useColors } from "../../hooks/use-colors";
 import { Display, Small } from "./text";
@@ -49,6 +49,7 @@ export function Screen({
 }: ScreenProps) {
   const colors = useColors();
   const riderDrawer = useRiderDrawer();
+  const insets = useSafeAreaInsets();
   const [footerHeight, setFooterHeight] = React.useState(0);
   const edges = inTabs
     ? (["top", "left", "right"] as const)
@@ -96,7 +97,7 @@ export function Screen({
               const nextHeight = Math.ceil(event.nativeEvent.layout.height);
               setFooterHeight((current) => current === nextHeight ? current : nextHeight);
             }}
-            style={[styles.footer, { backgroundColor: colors.card, borderTopColor: colors.border }]}
+            style={[styles.footer, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Math.max(Space.page, insets.bottom + Space.unit) }]}
           >
             {footer}
           </View>

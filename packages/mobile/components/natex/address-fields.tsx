@@ -65,7 +65,7 @@ export function AddressFields({
           </Pressable>
         </View>
         <View style={styles.flex}>
-          <Small>Province (auto-selected)</Small>
+          <Small>Province</Small>
           <View accessibilityLabel="Province selected from district" style={[styles.select, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Body numberOfLines={1} style={styles.flex}>{value.province || "Select district first"}</Body>
           </View>

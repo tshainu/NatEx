@@ -56,3 +56,11 @@ export async function flushRiderGps(workDate?: string) {
 }
 
 export async function clearRiderGpsQueue() { await AsyncStorage.removeItem(QUEUE_KEY); }
+
+export async function currentRiderLocation(): Promise<{ latitude: number; longitude: number }> {
+  if (Platform.OS === "web") throw new Error("GPS tracking is available on the mobile device.");
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (permission.status !== "granted") throw new Error("Enable GPS permission to start or end an Open ride.");
+  const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+  return { latitude: location.coords.latitude, longitude: location.coords.longitude };
+}
