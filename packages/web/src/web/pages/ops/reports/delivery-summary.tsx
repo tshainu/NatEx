@@ -8,17 +8,74 @@ import { Page } from "@/components/natex/page";
 import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
 import { ExportCsvButton } from "@/components/natex/export-csv";
 
-type SummaryInput = { date: string; branchId?: string; riderId?: string; search?: string };
+type SummaryInput = { fromDate: string; toDate: string; branchId?: string; riderId?: string; search?: string };
 type SummaryResponse = Awaited<ReturnType<typeof client.deliveryReport.deliverySummary>>;
 type SummaryRow = SummaryResponse["rows"][number];
+type Period = "today" | "yesterday" | "thisWeek" | "lastWeek" | "thisMonth" | "last3Months" | "thisYear" | "custom";
+type SortKey = "deliveredAt" | "awb" | "receiver" | "hub" | "branch" | "rider" | "collectable" | "outstanding";
+
+const periodOptions: { value: Period; label: string }[] = [
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "thisWeek", label: "This week" },
+  { value: "lastWeek", label: "Last week" },
+  { value: "thisMonth", label: "This month" },
+  { value: "last3Months", label: "Last 3 months" },
+  { value: "thisYear", label: "This year" },
+  { value: "custom", label: "Custom date range" },
+];
+
+function colomboDateString(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Colombo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const value = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+  return `${value.year}-${value.month}-${value.day}`;
+}
+
+function addColomboDays(date: string, days: number): string {
+  const value = new Date(`${date}T12:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return colomboDateString(value);
+}
+
+function rangeFor(period: Period, today: string, customFrom: string, customTo: string): { fromDate: string; toDate: string } {
+  if (period === "custom") return { fromDate: customFrom, toDate: customTo };
+  if (period === "today") return { fromDate: today, toDate: today };
+  if (period === "yesterday") return { fromDate: addColomboDays(today, -1), toDate: addColomboDays(today, -1) };
+  const todayValue = new Date(`${today}T12:00:00.000Z`);
+  const mondayOffset = (todayValue.getUTCDay() + 6) % 7;
+  const thisMonday = addColomboDays(today, -mondayOffset);
+  if (period === "thisWeek") return { fromDate: thisMonday, toDate: today };
+  if (period === "lastWeek") return { fromDate: addColomboDays(thisMonday, -7), toDate: addColomboDays(thisMonday, -1) };
+  if (period === "thisMonth") return { fromDate: `${today.slice(0, 7)}-01`, toDate: today };
+  if (period === "last3Months") {
+    const start = new Date(Date.UTC(todayValue.getUTCFullYear(), todayValue.getUTCMonth() - 3, todayValue.getUTCDate()));
+    return { fromDate: colomboDateString(start), toDate: today };
+  }
+  return { fromDate: `${today.slice(0, 4)}-01-01`, toDate: today };
+}
+
+function textValue(value: string | null | undefined): string {
+  return value ?? "";
+}
 
 export default function OpsDeliverySummaryReport() {
-  const [date, setDate] = React.useState(colomboToday());
+  const today = colomboToday();
+  const [period, setPeriod] = React.useState<Period>("today");
+  const [customFrom, setCustomFrom] = React.useState(today);
+  const [customTo, setCustomTo] = React.useState(today);
   const [branchId, setBranchId] = React.useState("");
   const [riderId, setRiderId] = React.useState("");
   const [search, setSearch] = React.useState("");
+  const [sortKey, setSortKey] = React.useState<SortKey>("deliveredAt");
+  const [sortDirection, setSortDirection] = React.useState<"asc" | "desc">("asc");
+  const range = rangeFor(period, today, customFrom, customTo);
   const request: SummaryInput = {
-    date,
+    ...range,
     branchId: branchId || undefined,
     riderId: riderId || undefined,
     search: search.trim() || undefined,
@@ -26,13 +83,31 @@ export default function OpsDeliverySummaryReport() {
   const report = useQuery({
     queryKey: ["deliveryReport", "deliverySummary", request],
     queryFn: () => client.deliveryReport.deliverySummary(request),
-    enabled: date.length === 10,
+    enabled: range.fromDate.length === 10 && range.toDate.length === 10 && range.fromDate <= range.toDate,
   });
   const riders = [...new Map((report.data?.rows ?? []).filter((row) => row.riderId).map((row) => [row.riderId!, row.riderName ?? row.riderId!])).entries()];
+  const rows = React.useMemo(() => {
+    const value = (row: SummaryRow): string | number => {
+      if (sortKey === "deliveredAt") return new Date(row.deliveredAt).getTime();
+      if (sortKey === "awb") return row.awb;
+      if (sortKey === "receiver") return textValue(row.receivedByName ?? row.consigneeName);
+      if (sortKey === "hub") return row.hubName;
+      if (sortKey === "branch") return row.branchName;
+      if (sortKey === "rider") return textValue(row.riderName ?? row.riderId);
+      if (sortKey === "collectable") return row.totalCollectableCents;
+      return row.outstandingCents;
+    };
+    return [...(report.data?.rows ?? [])].sort((left, right) => {
+      const a = value(left);
+      const b = value(right);
+      const result = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
+      return sortDirection === "asc" ? result : -result;
+    });
+  }, [report.data?.rows, sortDirection, sortKey]);
   const columns: Column<SummaryRow>[] = [
-    { key: "awb", header: "AWB", width: "w-[145px]", cell: (row) => <MonoCell>{row.awb}</MonoCell> },
+    { key: "awb", header: "Tracking #", width: "w-[145px]", cell: (row) => <MonoCell>{row.awb}</MonoCell> },
     { key: "deliveredAt", header: "Delivered", width: "w-[160px]", cell: (row) => dateTime(row.deliveredAt) },
-    { key: "receiver", header: "Delivered to", width: "w-[190px]", cell: (row) => row.receivedByName ?? row.consigneeName },
+    { key: "receiver", header: "Recipient", width: "w-[190px]", cell: (row) => row.receivedByName ?? row.consigneeName },
     { key: "hub", header: "Hub", width: "w-[180px]", cell: (row) => row.hubName },
     { key: "branch", header: "Branch", width: "w-[180px]", cell: (row) => row.branchName },
     { key: "rider", header: "Rider", width: "w-[180px]", cell: (row) => row.riderName ?? row.riderId ?? "—" },
@@ -49,20 +124,26 @@ export default function OpsDeliverySummaryReport() {
     { key: "freightHandover", header: "Fee handover", width: "w-[220px]", cell: (row) => row.freightHandoverStatus },
   ];
   return (
-      <Page title="Daily Delivery Summary" description="Parcel-level delivered summary for the selected Colombo date. Separates receiver collections from freight and handling amounts paid at the counter." actions={<ExportCsvButton<SummaryRow> filename={`natex-delivery-summary-${date}.csv`} header={["awb", "delivered_at", "delivered_to", "hub", "branch", "rider", "cod_due", "delivery_fee_due", "additional_amount_due", "delivery_fee_paid_at_counter", "additional_paid_at_counter", "paid_at_counter", "total_collectable", "total_collected", "outstanding", "cod_handover", "fee_handover"]} toRow={(row) => [row.awb, dateTime(row.deliveredAt), row.receivedByName ?? row.consigneeName, row.hubName, row.branchName, row.riderName ?? row.riderId ?? "", row.codDueCents, row.deliveryFeeDueCents, row.additionalDueCents, row.counterFreightCents, row.counterAdditionalCents, row.counterPaidCents, row.totalCollectableCents, row.totalCollectedCents, row.outstandingCents, row.codHandoverStatus, row.freightHandoverStatus]} fetchPage={async () => ({ rows: report.data?.rows ?? [], total: report.data?.rows.length ?? 0, pageSize: report.data?.rows.length || 1 })} />}>
+    <Page title="Daily Delivery Summary" description="Parcel-level delivered summary for the selected delivery period. Separates receiver collections from freight and handling amounts paid at the counter." actions={<ExportCsvButton<SummaryRow> filename={`natex-delivery-summary-${range.fromDate}-to-${range.toDate}.csv`} header={["tracking_number", "delivered_at", "recipient", "hub", "branch", "rider", "cod_due", "delivery_fee_due", "additional_amount_due", "delivery_fee_paid_at_counter", "additional_paid_at_counter", "paid_at_counter", "total_collectable", "total_collected", "outstanding", "cod_handover", "fee_handover"]} toRow={(row) => [row.awb, dateTime(row.deliveredAt), row.receivedByName ?? row.consigneeName, row.hubName, row.branchName, row.riderName ?? row.riderId ?? "", row.codDueCents, row.deliveryFeeDueCents, row.additionalDueCents, row.counterFreightCents, row.counterAdditionalCents, row.counterPaidCents, row.totalCollectableCents, row.totalCollectedCents, row.outstandingCents, row.codHandoverStatus, row.freightHandoverStatus]} fetchPage={async () => ({ rows, total: rows.length, pageSize: rows.length || 1 })} /> }>
       <DataTable
         columns={columns}
-        rows={report.data?.rows ?? []}
+        rows={rows}
         rowKey={(row) => row.id}
         loading={report.isPending}
         error={report.isError ? apiMessage(report.error, "The daily delivery summary could not be loaded.") : null}
-        emptyTitle="No delivered parcels for this date"
-        emptyDescription="Choose another date or clear the hub, rider or parcel filter."
+        emptyTitle="No delivered parcels for this period"
+        emptyDescription="Choose another delivery period or clear the hub, rider or parcel filter."
         filters={<>
-          <label className="grid min-w-[145px] gap-1 text-[11px] font-medium text-muted-foreground">Delivery date<Input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+          <label className="grid min-w-[155px] gap-1 text-[11px] font-medium text-muted-foreground">Delivery date<Select value={period} onChange={(event) => setPeriod(event.target.value as Period)}>{periodOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></label>
+          {period === "custom" ? <>
+            <label className="grid min-w-[135px] gap-1 text-[11px] font-medium text-muted-foreground">From<Input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} /></label>
+            <label className="grid min-w-[135px] gap-1 text-[11px] font-medium text-muted-foreground">To<Input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} /></label>
+          </> : null}
           <label className="grid min-w-[190px] gap-1 text-[11px] font-medium text-muted-foreground">Hub / branch<Select value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">All authorized branches</option>{(report.data?.branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></label>
           <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Rider<Select value={riderId} onChange={(event) => setRiderId(event.target.value)}><option value="">All riders</option>{riders.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
-          <label className="grid min-w-[170px] gap-1 text-[11px] font-medium text-muted-foreground">AWB / recipient<Input value={search} onChange={(event) => setSearch(event.target.value.toUpperCase())} placeholder="Search" autoComplete="off" /></label>
+          <label className="grid min-w-[170px] gap-1 text-[11px] font-medium text-muted-foreground">Tracking # / Recipient<Input value={search} onChange={(event) => setSearch(event.target.value.toUpperCase())} placeholder="Search" autoComplete="off" /></label>
+          <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Sort by<Select value={sortKey} onChange={(event) => setSortKey(event.target.value as SortKey)}><option value="deliveredAt">Delivered date</option><option value="awb">Tracking #</option><option value="receiver">Recipient</option><option value="hub">Hub</option><option value="branch">Branch</option><option value="rider">Rider</option><option value="collectable">Total collectable</option><option value="outstanding">Outstanding</option></Select></label>
+          <label className="grid min-w-[120px] gap-1 text-[11px] font-medium text-muted-foreground">Order<Select value={sortDirection} onChange={(event) => setSortDirection(event.target.value as "asc" | "desc")}><option value="asc">Ascending</option><option value="desc">Descending</option></Select></label>
         </>}
       />
     </Page>

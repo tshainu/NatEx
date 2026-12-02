@@ -69,7 +69,8 @@ const attemptsReport = opsProc
 
 const deliverySummary = opsProc
   .input(z.object({
-    date: colomboDate,
+    fromDate: colomboDate,
+    toDate: colomboDate,
     branchId: z.string().min(1).optional(),
     riderId: z.string().min(1).optional(),
     search: z.string().trim().max(60).optional(),
@@ -80,8 +81,9 @@ const deliverySummary = opsProc
     if (input.branchId && authorizedBranchIds !== null && !authorizedBranchIds.includes(input.branchId)) {
       errors.forbidden("You may only report on your assigned branch and its child branches.");
     }
-    const start = new Date(`${input.date}T00:00:00+05:30`);
-    const end = new Date(`${input.date}T00:00:00+05:30`);
+    const start = new Date(`${input.fromDate}T00:00:00+05:30`);
+    const end = new Date(`${input.toDate}T00:00:00+05:30`);
+    end.setUTCDate(end.getUTCDate() + 1);
     end.setUTCDate(end.getUTCDate() + 1);
     const filters = [
       eq(deliveryAttempt.outcome, "delivered"),
