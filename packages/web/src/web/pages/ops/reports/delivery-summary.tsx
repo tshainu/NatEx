@@ -4,7 +4,7 @@ import { client, orpc, apiMessage } from "@/lib/api";
 import { colomboToday, dateTime, money } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { Page } from "@/components/natex/page";
+import { Card, Page } from "@/components/natex/page";
 import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
 import { ExportCsvButton } from "@/components/natex/export-csv";
 
@@ -138,6 +138,15 @@ export default function OpsDeliverySummaryReport() {
     { key: "codHandover", header: "COD handover", width: "w-[155px]", cell: (row) => row.codHandoverStatus },
     { key: "freightHandover", header: "Fee handover", width: "w-[220px]", cell: (row) => row.freightHandoverStatus },
   ];
+  const totals = React.useMemo(() => rows.reduce((sum, row) => ({
+    cod: sum.cod + row.codDueCents,
+    delivery: sum.delivery + row.deliveryFeeDueCents,
+    additional: sum.additional + row.additionalDueCents,
+    counter: sum.counter + row.counterPaidCents,
+    collectable: sum.collectable + row.totalCollectableCents,
+    collected: sum.collected + row.totalCollectedCents,
+    outstanding: sum.outstanding + row.outstandingCents,
+  }), { cod: 0, delivery: 0, additional: 0, counter: 0, collectable: 0, collected: 0, outstanding: 0 }), [rows]);
   return (
     <Page title="Daily Delivery Summary" description="Parcel-level delivered summary for the selected delivery period. Separates receiver collections from freight and handling amounts paid at the counter." actions={<ExportCsvButton<SummaryRow> filename={`natex-delivery-summary-${range.fromDate}-to-${range.toDate}.csv`} header={["tracking_number", "delivered_at", "recipient", "hub", "branch", "rider", "cod_due", "delivery_fee_due", "additional_amount_due", "delivery_fee_paid_at_counter", "additional_paid_at_counter", "paid_at_counter", "total_collectable", "total_collected", "outstanding", "cod_handover", "fee_handover"]} toRow={(row) => [row.awb, dateTime(row.deliveredAt), row.receivedByName ?? row.consigneeName, row.hubName, row.branchName, row.riderName ?? row.riderId ?? "", row.codDueCents, row.deliveryFeeDueCents, row.additionalDueCents, row.counterFreightCents, row.counterAdditionalCents, row.counterPaidCents, row.totalCollectableCents, row.totalCollectedCents, row.outstandingCents, row.codHandoverStatus, row.freightHandoverStatus]} fetchPage={async () => ({ rows, total: rows.length, pageSize: rows.length || 1 })} /> }>
       <DataTable
@@ -159,7 +168,25 @@ export default function OpsDeliverySummaryReport() {
           <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Rider<Select value={riderId} onChange={(event) => setRiderId(event.target.value)}><option value="">All riders</option>{riders.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
           <label className="grid min-w-[170px] gap-1 text-[11px] font-medium text-muted-foreground">Tracking # / Recipient<Input value={search} onChange={(event) => setSearch(event.target.value.toUpperCase())} placeholder="Search" autoComplete="off" /></label>
         </>}
-      />
-    </Page>
+        />
+      <Card className="border-brand/30 bg-brand/5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-wider text-brand">Filtered totals</p><p className="text-sm text-muted-foreground">{rows.length} delivered parcel{rows.length === 1 ? "" : "s"} in this view</p></div>
+          <div className="grid w-full grid-cols-2 gap-3 text-right sm:grid-cols-4 lg:grid-cols-7">
+            <Total label="COD due" value={money(totals.cod)} />
+            <Total label="Delivery fee" value={money(totals.delivery)} />
+            <Total label="Additional" value={money(totals.additional)} />
+            <Total label="Paid at counter" value={money(totals.counter)} />
+            <Total label="Collectable" value={money(totals.collectable)} strong />
+            <Total label="Collected" value={money(totals.collected)} strong />
+            <Total label="Outstanding" value={money(totals.outstanding)} strong />
+          </div>
+        </div>
+      </Card>
+      </Page>
   );
+}
+
+function Total({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return <div><p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p><p className={strong ? "font-mono text-sm font-bold text-foreground" : "font-mono text-sm font-semibold"}>{value}</p></div>;
 }
