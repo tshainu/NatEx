@@ -1319,7 +1319,15 @@ export interface RunsheetDispatchReviewResult {
   ready: { awb: string; status: string; codAmountCents: number; freightAmountCents: number }[];
   blocked: DispatchReviewStop[];
   dispatchBlock: { reason: string; correction: string } | null;
-  cash: { codCents: number; deliveryCents: number; totalCents: number };
+  cash: {
+    codCents: number;
+    deliveryCents: number;
+    additionalCents: number;
+    totalCents: number;
+    counterDeliveryCents: number;
+    counterAdditionalCents: number;
+    paidAtCounterCents: number;
+  };
 }
 
 /** Read-only preflight for branch, status, retry and rider dispatch gates. */
@@ -1342,6 +1350,11 @@ export async function reviewRunsheetDispatch(
     .where(and(eq(runsheetItem.runsheetId, sheet!.id), eq(runsheetItem.state, "pending")));
   const ready: RunsheetDispatchReviewResult["ready"] = [];
   const blocked: DispatchReviewStop[] = [];
+  let codCents = 0;
+  let deliveryCents = 0;
+  let additionalCents = 0;
+  let counterDeliveryCents = 0;
+  let counterAdditionalCents = 0;
   const localDelivery = sheet!.routeMethod?.startsWith("local_delivery") ?? false;
 
   for (const item of pending) {
@@ -1380,6 +1393,17 @@ export async function reviewRunsheetDispatch(
       blocked.push({ awb: item.awb, status: parcel.status, reason: readiness.reason!, correction: readiness.correction! });
       continue;
     }
+    const charge = await chargeByParcel(parcel.id);
+    const additionalChargeCents = Math.max(0, Number(charge?.additionalAmountCents ?? parcel.additionalAmountCents ?? 0));
+    const freightCents = Math.max(0, Number(item.freightAmountCents || charge?.amountCents || 0));
+    codCents += Math.max(0, Number(item.codAmountCents ?? 0));
+    if (charge?.payer === "sender" || item.freightPayer === "sender") {
+      counterDeliveryCents += Math.max(0, freightCents - additionalChargeCents);
+      counterAdditionalCents += Math.min(additionalChargeCents, freightCents);
+    } else {
+      deliveryCents += Math.max(0, freightCents - additionalChargeCents);
+      additionalCents += additionalChargeCents;
+    }
     ready.push({
       awb: item.awb,
       status: parcel.status,
@@ -1406,9 +1430,13 @@ export async function reviewRunsheetDispatch(
     blocked,
     dispatchBlock,
     cash: {
-      codCents: ready.reduce((total, item) => total + item.codAmountCents, 0),
-      deliveryCents: ready.reduce((total, item) => total + item.freightAmountCents, 0),
-      totalCents: ready.reduce((total, item) => total + item.codAmountCents + item.freightAmountCents, 0),
+      codCents,
+      deliveryCents,
+      additionalCents,
+      totalCents: codCents + deliveryCents + additionalCents,
+      counterDeliveryCents,
+      counterAdditionalCents,
+      paidAtCounterCents: counterDeliveryCents + counterAdditionalCents,
     },
   };
 }

@@ -848,10 +848,24 @@ function RunsheetDrawer({
                     <p>{dispatchReview.blocked.length} stop(s) need correction.</p>
                   </div>
                 </div>
-                <section className="grid grid-cols-3 gap-2 rounded-md border border-sky-300 bg-sky-50/60 p-3 text-sky-950">
-                  <CashReviewCell label="COD to collect" cents={dispatchReview.cash.codCents} />
-                  <CashReviewCell label="Delivery amount" cents={dispatchReview.cash.deliveryCents} />
-                  <CashReviewCell label="Total to submit" cents={dispatchReview.cash.totalCents} />
+                <section className="space-y-3 rounded-md border border-sky-300 bg-sky-50/60 p-3 text-sky-950">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-sky-800">Amount to collect from recipient</p>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      <CashReviewCell label="COD to collect" cents={dispatchReview.cash.codCents} />
+                      <CashReviewCell label="Delivery amount" cents={dispatchReview.cash.deliveryCents} />
+                      <CashReviewCell label="Additional amount" cents={dispatchReview.cash.additionalCents} />
+                    </div>
+                    <div className="mt-2 border-t border-sky-200 pt-2"><CashReviewCell label="Total to submit" cents={dispatchReview.cash.totalCents} /></div>
+                  </div>
+                  <div className="border-t border-sky-200 pt-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-sky-800">Already paid at counter</p>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      <CashReviewCell label="Delivery fee paid" cents={dispatchReview.cash.counterDeliveryCents} />
+                      <CashReviewCell label="Additional paid" cents={dispatchReview.cash.counterAdditionalCents} />
+                      <CashReviewCell label="Total paid at counter" cents={dispatchReview.cash.paidAtCounterCents} />
+                    </div>
+                  </div>
                 </section>
                 {dispatchReview.dispatchBlock ? (
                   <div className="rounded-md border border-status-bad/40 bg-status-bad/5 p-3 text-status-bad" role="alert">
