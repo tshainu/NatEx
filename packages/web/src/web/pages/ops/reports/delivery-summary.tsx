@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { client, apiMessage } from "@/lib/api";
+import { client, orpc, apiMessage } from "@/lib/api";
 import { colomboToday, dateTime, money } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -8,7 +8,7 @@ import { Page } from "@/components/natex/page";
 import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
 import { ExportCsvButton } from "@/components/natex/export-csv";
 
-type SummaryInput = { fromDate: string; toDate: string; branchId?: string; riderId?: string; search?: string };
+type SummaryInput = { fromDate: string; toDate: string; branchId?: string; regionId?: string; riderId?: string; search?: string };
 type SummaryResponse = Awaited<ReturnType<typeof client.deliveryReport.deliverySummary>>;
 type SummaryRow = SummaryResponse["rows"][number];
 type Period = "today" | "yesterday" | "thisWeek" | "lastWeek" | "thisMonth" | "last3Months" | "thisYear" | "custom";
@@ -69,14 +69,17 @@ export default function OpsDeliverySummaryReport() {
   const [customFrom, setCustomFrom] = React.useState(today);
   const [customTo, setCustomTo] = React.useState(today);
   const [branchId, setBranchId] = React.useState("");
+  const [regionId, setRegionId] = React.useState("");
   const [riderId, setRiderId] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [sortKey, setSortKey] = React.useState<SortKey>("deliveredAt");
   const [sortDirection, setSortDirection] = React.useState<"asc" | "desc">("asc");
+  const regions = useQuery(orpc.identity.listRegions.queryOptions());
   const range = rangeFor(period, today, customFrom, customTo);
   const request: SummaryInput = {
     ...range,
     branchId: branchId || undefined,
+    regionId: regionId || undefined,
     riderId: riderId || undefined,
     search: search.trim() || undefined,
   };
@@ -152,6 +155,7 @@ export default function OpsDeliverySummaryReport() {
             <label className="grid min-w-[135px] gap-1 text-[11px] font-medium text-muted-foreground">To<Input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} /></label>
           </> : null}
           <label className="grid min-w-[190px] gap-1 text-[11px] font-medium text-muted-foreground">Hub / branch<Select value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">All authorized branches</option>{(report.data?.branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></label>
+          <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Region<Select value={regionId} onChange={(event) => { setRegionId(event.target.value); setBranchId(""); }}><option value="">All authorized regions</option>{(regions.data ?? []).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}</Select></label>
           <label className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">Rider<Select value={riderId} onChange={(event) => setRiderId(event.target.value)}><option value="">All riders</option>{riders.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
           <label className="grid min-w-[170px] gap-1 text-[11px] font-medium text-muted-foreground">Tracking # / Recipient<Input value={search} onChange={(event) => setSearch(event.target.value.toUpperCase())} placeholder="Search" autoComplete="off" /></label>
         </>}

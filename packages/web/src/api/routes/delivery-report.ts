@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { opsProc } from "../middleware/pipeline";
+import { regionalReadProc } from "../middleware/pipeline";
 import { db } from "../database";
 import { deliveryAttempt, deliveryPod, runsheet, runsheetItem } from "../database/schema/delivery";
 import { parcel } from "../database/schema/parcels";
@@ -8,8 +8,7 @@ import { freightCharge, freightEntry, freightReconciliation } from "../database/
 import { and, asc, eq, gte, inArray, like, lt, or } from "drizzle-orm";
 import { deliveryAttemptsReport } from "../modules/delivery/service";
 import { errors } from "../shared/errors";
-import { isGlobalScope } from "../shared/auth";
-import { listBranches, operationsBranchScope } from "../modules/identity/service";
+import { listBranches, listRegions, reportBranchScope } from "../modules/identity/service";
 
 const colomboDate = z
   .string()
@@ -27,12 +26,13 @@ const colomboDate = z
   }, "Enter a valid calendar date.");
 
 /** Read-only paginated delivered/failed attempts; scope is always resolved server-side. */
-const attemptsReport = opsProc
+const attemptsReport = regionalReadProc
   .input(
     z.object({
       fromDate: colomboDate.optional(),
       toDate: colomboDate.optional(),
       branchId: z.string().min(1).optional(),
+      regionId: z.string().min(1).optional(),
       outcome: z.enum(["delivered", "failed"]).optional(),
       search: z.string().trim().max(60).optional(),
       page: z.number().int().min(1).default(1),
@@ -40,24 +40,29 @@ const attemptsReport = opsProc
     }),
   )
   .handler(async ({ input, context }) => {
-    const admin = isGlobalScope(context.principal.role);
-    const authorizedBranchIds = admin
-      ? null
-      : await operationsBranchScope(context.principal.branchId);
+    const authorizedBranchIds = await reportBranchScope(context.principal);
+    const selectedRegion = input.regionId ? (await listRegions()).find((item) => item.id === input.regionId) : null;
+    if (input.regionId && !selectedRegion) errors.notFound("Region");
+    const regionBranchIds = selectedRegion?.branches.map((item) => item!.id) ?? null;
+    const scopedBranchIds = authorizedBranchIds === null
+      ? regionBranchIds
+      : regionBranchIds === null
+        ? authorizedBranchIds
+        : authorizedBranchIds.filter((id) => regionBranchIds.includes(id));
     if (
       input.branchId &&
-      authorizedBranchIds !== null &&
-      !authorizedBranchIds.includes(input.branchId)
+      scopedBranchIds !== null &&
+      !scopedBranchIds.includes(input.branchId)
     ) {
       errors.forbidden("You may only report on your assigned branch and its child branches.");
     }
 
     const [result, allBranches] = await Promise.all([
-      deliveryAttemptsReport(input, authorizedBranchIds),
+      deliveryAttemptsReport(input, scopedBranchIds),
       listBranches({ includeInactive: true }),
     ]);
     const branches = allBranches
-      .filter((branch) => authorizedBranchIds === null || authorizedBranchIds.includes(branch.id))
+      .filter((branch) => scopedBranchIds === null || scopedBranchIds.includes(branch.id))
       .map((branch) => ({
         id: branch.id,
         code: branch.code,
@@ -67,18 +72,26 @@ const attemptsReport = opsProc
     return { ...result, branches };
   });
 
-const deliverySummary = opsProc
+const deliverySummary = regionalReadProc
   .input(z.object({
     fromDate: colomboDate,
-    toDate: colomboDate,
-    branchId: z.string().min(1).optional(),
-    riderId: z.string().min(1).optional(),
+      toDate: colomboDate,
+      branchId: z.string().min(1).optional(),
+      riderId: z.string().min(1).optional(),
+      regionId: z.string().min(1).optional(),
     search: z.string().trim().max(60).optional(),
   }))
   .handler(async ({ input, context }) => {
-    const admin = isGlobalScope(context.principal.role);
-    const authorizedBranchIds = admin ? null : await operationsBranchScope(context.principal.branchId);
-    if (input.branchId && authorizedBranchIds !== null && !authorizedBranchIds.includes(input.branchId)) {
+    const authorizedBranchIds = await reportBranchScope(context.principal);
+    const selectedRegion = input.regionId ? (await listRegions()).find((item) => item.id === input.regionId) : null;
+    if (input.regionId && !selectedRegion) errors.notFound("Region");
+    const regionBranchIds = selectedRegion?.branches.map((item) => item!.id) ?? null;
+    const scopedBranchIds = authorizedBranchIds === null
+      ? regionBranchIds
+      : regionBranchIds === null
+        ? authorizedBranchIds
+        : authorizedBranchIds.filter((id) => regionBranchIds.includes(id));
+    if (input.branchId && scopedBranchIds !== null && !scopedBranchIds.includes(input.branchId)) {
       errors.forbidden("You may only report on your assigned branch and its child branches.");
     }
     const start = new Date(`${input.fromDate}T00:00:00+05:30`);
@@ -89,7 +102,7 @@ const deliverySummary = opsProc
       eq(deliveryAttempt.outcome, "delivered"),
       gte(deliveryAttempt.ts, start),
       lt(deliveryAttempt.ts, end),
-      input.branchId ? eq(runsheet.branchId, input.branchId) : authorizedBranchIds ? inArray(runsheet.branchId, authorizedBranchIds) : undefined,
+      input.branchId ? eq(runsheet.branchId, input.branchId) : scopedBranchIds ? inArray(runsheet.branchId, scopedBranchIds) : undefined,
       input.riderId ? eq(deliveryAttempt.riderId, input.riderId) : undefined,
     ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
     const term = input.search?.trim();
@@ -167,7 +180,7 @@ const deliverySummary = opsProc
       };
     });
     const branches = allBranches
-      .filter((branch) => authorizedBranchIds === null || authorizedBranchIds.includes(branch.id))
+      .filter((branch) => scopedBranchIds === null || scopedBranchIds.includes(branch.id))
       .map((branch) => ({ id: branch.id, name: branch.name, type: branch.type }));
     return { rows: rowsWithTotals, branches };
   });

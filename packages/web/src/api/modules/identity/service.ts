@@ -693,6 +693,13 @@ export async function regionalManagerBranchScope(userId: string): Promise<string
   return [...new Set(memberships.map((row) => row.branchId))];
 }
 
+/** Read scope for reports: global roles see all; an RM sees only assigned region branches. */
+export async function reportBranchScope(principal: Principal): Promise<string[] | null> {
+  if (principal.roles.some(isGlobalScope)) return null;
+  if (principal.roles.includes("regional_manager")) return regionalManagerBranchScope(principal.userId);
+  return operationsBranchScope(principal.branchId);
+}
+
 export async function getBranch(id: string) {
   const [row] = await db.select().from(branch).where(eq(branch.id, id));
   return row ?? null;

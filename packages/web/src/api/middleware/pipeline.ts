@@ -43,6 +43,8 @@ export const financeProc = authedProc.use(requireRole("finance", "admin", "gom")
 export const hrProc = authedProc.use(requireRole("hr", "admin", "gom"));
 export const payrollReadProc = authedProc.use(requireRole("hr", "finance", "admin", "gom"));
 export const performanceReadProc = authedProc.use(requireRole("ops", "hr", "finance", "admin", "gom"));
+/** Read-only operational reports for Regional Managers; never grants parcel-processing writes. */
+export const regionalReadProc = authedProc.use(requireRole("ops", "admin", "finance", "gom", "super_admin", "nos_admin", "regional_manager"));
 /**
  * Hub and linehaul custody actions (§6 role table): the transport role owns
  * them, ops supervises, admin overrides. Riders are deliberately excluded —
@@ -74,7 +76,7 @@ export const ndrProc = authedProc.use(requireRole("merchant", "ops", "admin", "g
 export const disputeProc = authedProc.use(requireRole("merchant", "ops", "finance", "admin", "gom"));
 /** Any staff member who can read the operational board. */
 export const staffProc = authedProc.use(
-  requireRole("ops", "admin", "finance", "gom", "transport", "rider", "super_admin", "nos_admin"),
+  requireRole("ops", "admin", "finance", "gom", "transport", "rider", "super_admin", "nos_admin", "regional_manager"),
 );
 /**
  * The desks: ops, finance and admin — web-portal staff, never field roles.
@@ -82,7 +84,7 @@ export const staffProc = authedProc.use(
  * message sent to a consignee) or commercial terms (rate cards). A rider's or
  * transport clerk's app never needs them (M5 security review: least privilege).
  */
-export const deskProc = authedProc.use(requireRole("ops", "admin", "finance", "gom", "super_admin", "nos_admin"));
+export const deskProc = authedProc.use(requireRole("ops", "admin", "finance", "gom", "super_admin", "nos_admin", "regional_manager"));
 /**
  * Money reads a merchant may also make about itself: statements, settlements,
  * invoices, holds, AR, payable balance and payout (bank) details. The finance
