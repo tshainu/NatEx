@@ -40,6 +40,7 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
+  footer,
   loading = false,
   error,
   pagination,
@@ -57,6 +58,8 @@ export function DataTable<T>({
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T, index: number) => string;
+  /** Optional table footer, normally a totals row aligned with the columns. */
+  footer?: React.ReactNode;
   loading?: boolean;
   /** Plain-language message; never a raw status code (design.md). */
   error?: string | null;
@@ -228,6 +231,7 @@ export function DataTable<T>({
               ))
             )}
           </tbody>
+          {footer ? <tfoot className="border-t-2 border-border bg-muted/60">{footer}</tfoot> : null}
         </table>
       </div>
 
