@@ -5,7 +5,7 @@ import type { Principal } from "../../shared/auth";
 import { errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { getEmployee } from "./service";
-import { listBranches } from "../identity/service";
+import { listBranches, reportBranchScope } from "../identity/service";
 import { isValidIsoDate } from "./validation";
 
 export type LeaveTypeRow = typeof hrLeaveType.$inferSelect;
@@ -122,7 +122,7 @@ export async function leaveBalance(employeeId: string, leaveTypeId: string, year
   };
 }
 
-export async function listLeaveBalances(year: number, employeeId?: string, branchId?: string, hubId?: string) {
+export async function listLeaveBalances(year: number, employeeId?: string, branchId?: string, hubId?: string, principal?: Principal) {
   await ensureDefaultLeaveTypes();
   const allowedBranchIds = branchId || hubId
     ? (await listBranches({ includeInactive: true })).filter((branch) =>
@@ -130,6 +130,10 @@ export async function listLeaveBalances(year: number, employeeId?: string, branc
     ).map((branch) => branch.id)
     : null;
   const employeeFilters = [eq(hrEmployee.status, "active")];
+  if (principal && !principal.roles.some((role) => ["admin", "super_admin", "nos_admin", "gom", "hr"].includes(role))) {
+    const scope = await reportBranchScope(principal);
+    if (scope) employeeFilters.push(inArray(hrEmployee.branchId, scope));
+  }
   if (allowedBranchIds) employeeFilters.push(inArray(hrEmployee.branchId, allowedBranchIds));
   if (employeeId) employeeFilters.push(eq(hrEmployee.id, employeeId));
   const employees = employeeId ? [await getEmployee(employeeId)] : await db.select().from(hrEmployee).where(and(...employeeFilters)).orderBy(asc(hrEmployee.employeeCode));
@@ -141,7 +145,7 @@ export async function listLeaveBalances(year: number, employeeId?: string, branc
   return out;
 }
 
-export async function listLeaveRequests(input: { employeeId?: string; status?: string; year?: number; branchId?: string; hubId?: string } = {}) {
+export async function listLeaveRequests(input: { employeeId?: string; status?: string; year?: number; branchId?: string; hubId?: string } = {}, principal?: Principal) {
   const filters = [];
   if (input.employeeId) filters.push(eq(hrLeaveRequest.employeeId, input.employeeId));
   if (input.status) filters.push(eq(hrLeaveRequest.status, input.status));
@@ -153,6 +157,10 @@ export async function listLeaveRequests(input: { employeeId?: string; status?: s
       input.branchId ? branch.id === input.branchId : branch.id === input.hubId || branch.parentHubId === input.hubId,
     ).map((branch) => branch.id);
     filters.push(inArray(hrEmployee.branchId, allowedBranchIds));
+  }
+  if (principal && !principal.roles.some((role) => ["admin", "super_admin", "nos_admin", "gom", "hr"].includes(role))) {
+    const scope = await reportBranchScope(principal);
+    if (scope) filters.push(inArray(hrEmployee.branchId, scope));
   }
   let query = db.select({
     request: hrLeaveRequest,

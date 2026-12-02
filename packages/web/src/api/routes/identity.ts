@@ -204,6 +204,20 @@ export const createRegion = adminProc
     ),
   );
 
+export const updateRegion = adminProc
+  .input(z.object({
+    id: z.string().min(1),
+    name: z.string().trim().min(2).max(120),
+    managerUserId: z.string().min(1).nullable().optional(),
+    branchIds: z.array(z.string().min(1)).min(1).max(200),
+  }))
+  .handler(({ input, context }) => mutate(context, input, {
+    route: "identity.updateRegion",
+    entity: "identity_region",
+    entityId: () => input.id,
+    action: "identity.region_updated",
+  }, () => identityService.updateRegion(input)));
+
 /** Current staff member's branch only; used for branch-scoped Counter defaults. */
 export const myBranch = staffProc.handler(({ context }) => identityService.getBranch(context.principal.branchId));
 
@@ -348,6 +362,7 @@ export const identity = {
   listBranches,
   listRegions,
   createRegion,
+  updateRegion,
   myBranch,
   listUsers,
   listOfficialStaffOptions,

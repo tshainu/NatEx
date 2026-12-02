@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { authedProc, hrProc, mutate, opsProc, riderProc } from "../middleware/pipeline";
-import { requireRole } from "../middleware/auth";
+import { hrProc, hrReadProc, mutate, opsProc, riderProc } from "../middleware/pipeline";
 import * as attendance from "../modules/hr/attendance";
 import * as leave from "../modules/hr/leave";
 import * as hr from "../modules/hr/service";
@@ -40,7 +39,7 @@ export const riderApplyLeave = riderProc.input(leaveInput).handler(async ({ inpu
 export const hubEmployees = opsProc.handler(({ context }) => hr.listEmployeesForPrincipal(context.principal));
 export const hubLeaveTypes = opsProc.handler(() => leave.listLeaveTypes());
 
-const attendanceReadProc = authedProc.use(requireRole("hr", "ops", "admin"));
+const attendanceReadProc = hrReadProc;
 export const attendanceRows = attendanceReadProc.input(z.object({ from: isoDay, to: isoDay, employeeId: z.string().optional(), approvalStatus: z.enum(["pending", "approved", "rejected"]).optional(), branchId: z.string().optional() }).refine((value) => value.from <= value.to, "End date must be on or after start date.")).handler(({ input, context }) => attendance.listAttendance(input, context.principal));
 export const nonMarkedAttendance = attendanceReadProc.input(z.object({ from: isoDay, to: isoDay, employeeId: z.string().optional(), branchId: z.string().optional(), department: z.string().optional() }).refine((value) => value.from <= value.to, "End date must be on or after start date.")).handler(({ input, context }) => attendance.listNonMarkedAttendance(input, context.principal));
 export const saveManualAttendance = opsProc.input(manualAttendance).handler(({ input, context }) => mutate(context, input, { route: "hr.saveManualAttendance", entity: "hr_timesheet", entityId: () => `${input.employeeId}:${input.workDate}`, action: "hr.manual_attendance_saved" }, () => attendance.saveManualAttendance(input, context.principal)));

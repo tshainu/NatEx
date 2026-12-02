@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { db } from "../../database";
 import { hrAttendanceSession, hrEmployee, hrLeaveRequest, hrTimesheet } from "../../database/schema/hr";
-import { operationsBranchScope } from "../identity/service";
+import { operationsBranchScope, reportBranchScope } from "../identity/service";
 import type { Principal } from "../../shared/auth";
 import { colomboToday } from "../../shared/time";
 import { errors } from "../../shared/errors";
@@ -87,7 +87,10 @@ export async function listAttendance(input: { from: string; to: string; employee
   if (input.employeeId) filters.push(eq(hrTimesheet.employeeId, input.employeeId));
   if (input.approvalStatus) filters.push(eq(hrTimesheet.approvalStatus, input.approvalStatus));
   if (input.branchId) filters.push(eq(hrEmployee.branchId, input.branchId));
-  if (principal?.role === "ops" && principal.branchId) filters.push(inArray(hrEmployee.branchId, await operationsBranchScope(principal.branchId)));
+  if (principal && !principal.roles.some((role) => ["admin", "super_admin", "nos_admin", "gom", "hr"].includes(role))) {
+    const scope = await reportBranchScope(principal);
+    if (scope) filters.push(inArray(hrEmployee.branchId, scope));
+  }
   return db.select({ attendance: hrTimesheet, employeeCode: hrEmployee.employeeCode, employeeName: hrEmployee.fullName, branchId: hrEmployee.branchId, department: hrEmployee.department }).from(hrTimesheet).innerJoin(hrEmployee, eq(hrEmployee.id, hrTimesheet.employeeId)).where(and(...filters)).orderBy(desc(hrTimesheet.workDate), asc(hrEmployee.employeeCode)).limit(2000);
 }
 
@@ -97,7 +100,10 @@ export async function listNonMarkedAttendance(input: { from: string; to: string;
   if (input.employeeId) employeeFilters.push(eq(hrEmployee.id, input.employeeId));
   if (input.branchId) employeeFilters.push(eq(hrEmployee.branchId, input.branchId));
   if (input.department) employeeFilters.push(eq(hrEmployee.department, input.department));
-  if (principal?.role === "ops" && principal.branchId) employeeFilters.push(inArray(hrEmployee.branchId, await operationsBranchScope(principal.branchId)));
+  if (principal && !principal.roles.some((role) => ["admin", "super_admin", "nos_admin", "gom", "hr"].includes(role))) {
+    const scope = await reportBranchScope(principal);
+    if (scope) employeeFilters.push(inArray(hrEmployee.branchId, scope));
+  }
   const employees = await db.select({ id: hrEmployee.id, employeeCode: hrEmployee.employeeCode, employeeName: hrEmployee.fullName, branchId: hrEmployee.branchId, department: hrEmployee.department, jobTitle: hrEmployee.jobTitle, joinedOn: hrEmployee.joinedOn }).from(hrEmployee).where(and(...employeeFilters)).orderBy(asc(hrEmployee.employeeCode));
   const marked = await db.select({ employeeId: hrTimesheet.employeeId, workDate: hrTimesheet.workDate }).from(hrTimesheet).where(and(gte(hrTimesheet.workDate, input.from), lte(hrTimesheet.workDate, input.to)));
   const leaves = await db.select({ employeeId: hrLeaveRequest.employeeId, startsOn: hrLeaveRequest.startsOn, endsOn: hrLeaveRequest.endsOn }).from(hrLeaveRequest).where(and(eq(hrLeaveRequest.status, "approved"), lte(hrLeaveRequest.startsOn, input.to), gte(hrLeaveRequest.endsOn, input.from)));

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authedProc, hrProc, mutate } from "../middleware/pipeline";
+import { authedProc, hrProc, hrReadProc, mutate } from "../middleware/pipeline";
 import { requireRole } from "../middleware/auth";
 import * as leave from "../modules/hr/leave";
 import { isValidIsoDate } from "../modules/hr/validation";
@@ -7,7 +7,7 @@ import { isValidIsoDate } from "../modules/hr/validation";
 const isoDay = z.string().refine(isValidIsoDate, "Use a real calendar date in YYYY-MM-DD format.");
 const year = z.number().int().min(2020).max(2100);
 
-export const leaveTypes = hrProc.handler(() => leave.listLeaveTypes());
+export const leaveTypes = hrReadProc.handler(() => leave.listLeaveTypes());
 export const saveLeaveType = hrProc.input(z.object({
   id: z.string().min(1).optional(),
   code: z.string().trim().min(2).max(20),
@@ -22,19 +22,19 @@ export const saveLeaveType = hrProc.input(z.object({
   action: "hr.leave_type_saved",
 }, () => leave.saveLeaveType(input)));
 
-export const leaveBalances = hrProc.input(z.object({
+export const leaveBalances = hrReadProc.input(z.object({
   year: year.default(new Date().getFullYear()),
   employeeId: z.string().min(1).optional(),
   branchId: z.string().min(1).optional(),
   hubId: z.string().min(1).optional(),
-})).handler(({ input }) => leave.listLeaveBalances(input.year, input.employeeId, input.branchId, input.hubId));
-export const leaveRequests = hrProc.input(z.object({
+})).handler(({ input, context }) => leave.listLeaveBalances(input.year, input.employeeId, input.branchId, input.hubId, context.principal));
+export const leaveRequests = hrReadProc.input(z.object({
   employeeId: z.string().min(1).optional(),
   status: z.enum(["pending", "approved", "rejected", "cancelled"]).optional(),
   year: year.optional(),
   branchId: z.string().min(1).optional(),
   hubId: z.string().min(1).optional(),
-})).handler(({ input }) => leave.listLeaveRequests(input));
+})).handler(({ input, context }) => leave.listLeaveRequests(input, context.principal));
 
 export const createLeaveRequest = hrProc.input(z.object({
   employeeId: z.string().min(1),

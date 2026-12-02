@@ -3,7 +3,7 @@ import { db } from "../../database";
 import { deliveryAttempt, riderDailyPerformance, runsheet, runsheetItem } from "../../database/schema/delivery";
 import { errors } from "../../shared/errors";
 import { addDays } from "../../shared/time";
-import { operationsBranchScope } from "../identity/service";
+import { reportBranchScope } from "../identity/service";
 import type { Principal } from "../../shared/auth";
 import { prefixedId } from "../../shared/ulid";
 
@@ -25,9 +25,7 @@ export async function riderPerformance(input: {
   riderId?: string;
 }, actor: Principal) {
   if (input.fromDate > input.toDate) errors.badRequest("Performance start date must be on or before end date.");
-  const authorized = actor.role === "admin" || actor.role === "hr" || actor.role === "finance"
-    ? null
-    : await operationsBranchScope(actor.branchId);
+  const authorized = await reportBranchScope(actor);
   if (input.branchId && authorized && !authorized.includes(input.branchId)) errors.forbidden("You may only report on your assigned branch and child branches.");
   const branchIds = input.branchId ? [input.branchId] : authorized;
   const days: string[] = [];
@@ -65,7 +63,7 @@ export async function riderPerformance(input: {
 }
 
 export async function listStarPayouts(input: { fromDate: string; toDate: string; branchId?: string }, actor: Principal) {
-  const authorized = actor.role === "admin" || actor.role === "hr" || actor.role === "finance" ? null : await operationsBranchScope(actor.branchId);
+  const authorized = await reportBranchScope(actor);
   if (input.branchId && authorized && !authorized.includes(input.branchId)) errors.forbidden("You may only view your assigned branch scope.");
   const rows = await db.select().from(riderDailyPerformance).orderBy(asc(riderDailyPerformance.performanceDate), asc(riderDailyPerformance.riderName));
   return rows.filter((row) => row.performanceDate >= input.fromDate && row.performanceDate <= input.toDate && (!input.branchId || row.branchId === input.branchId) && (!authorized || authorized.includes(row.branchId)));

@@ -684,6 +684,26 @@ export async function createRegion(input: { name: string; managerUserId?: string
   return (await listRegions()).find((row) => row.id === created!.id)!;
 }
 
+export async function updateRegion(input: { id: string; name: string; managerUserId?: string | null; branchIds: string[] }) {
+  const existing = (await listRegions()).find((item) => item.id === input.id);
+  if (!existing) errors.notFound("Region");
+  const name = input.name.trim();
+  const selectedBranches = [...new Set(input.branchIds)];
+  if (name.length < 2 || selectedBranches.length === 0) errors.badRequest("A region needs a name and at least one branch.");
+  const validBranches = await db.select({ id: branch.id }).from(branch).where(and(inArray(branch.id, selectedBranches), eq(branch.status, "active")));
+  if (validBranches.length !== selectedBranches.length) errors.badRequest("Every selected region branch must be active.");
+  if (input.managerUserId) {
+    const [manager] = await db.select({ id: user.id, role: user.role, roles: user.roles }).from(user).where(and(eq(user.id, input.managerUserId), eq(user.status, "active")));
+    if (!manager || !rolesOf(manager).includes("regional_manager")) errors.badRequest("The assigned staff member must have the Regional Manager (RM) role.");
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(region).set({ name, managerUserId: input.managerUserId ?? null }).where(eq(region.id, input.id));
+    await tx.delete(regionBranch).where(eq(regionBranch.regionId, input.id));
+    await tx.insert(regionBranch).values(selectedBranches.map((branchId) => ({ regionId: input.id, branchId })));
+  });
+  return (await listRegions()).find((item) => item.id === input.id)!;
+}
+
 export async function regionalManagerBranchScope(userId: string): Promise<string[]> {
   const memberships = await db
     .select({ branchId: regionBranch.branchId })

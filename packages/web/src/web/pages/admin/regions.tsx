@@ -2,6 +2,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus, Trophy } from "lucide-react";
 import { orpc, apiMessage } from "@/lib/api";
+import { colomboToday } from "@/lib/format";
 import { Page, Card, ErrorNote } from "@/components/natex/page";
 import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/input";
@@ -20,7 +21,22 @@ export default function AdminRegions() {
   const regions = useQuery(orpc.identity.listRegions.queryOptions());
   const branches = useQuery(orpc.identity.listBranches.queryOptions({ input: {} }));
   const staff = useQuery(orpc.identity.listOfficialStaffOptions.queryOptions());
+  const today = colomboToday();
+  const from = new Date(`${today}T12:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 29);
+  const fromDate = from.toISOString().slice(0, 10);
+  const performance = useQuery(orpc.deliveryPerformance.riderDailyPerformance.queryOptions({ input: { fromDate, toDate: today } }));
   const [open, setOpen] = React.useState(false);
+  const ranking = React.useMemo(() => {
+    const items = (regions.data as RegionRow[] | undefined) ?? [];
+    return items.map((region) => {
+      const ids = new Set(region.branches.map((branch) => branch.id));
+      const rows = (performance.data ?? []).filter((row) => ids.has(row.branchId));
+      const assigned = rows.reduce((sum, row) => sum + row.assignedCount, 0);
+      const delivered = rows.reduce((sum, row) => sum + row.deliveredByCutoff, 0);
+      return { name: region.name, rate: assigned ? (delivered / assigned) * 100 : null, assigned, delivered };
+    }).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
+  }, [regions.data, performance.data]);
 
   return (
     <Page
@@ -35,7 +51,8 @@ export default function AdminRegions() {
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-brand">Regional performance</p>
               <h2 className="mt-1 text-lg font-semibold">Success rate ranking</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Performance ranking will populate from the delivery summary once region delivery activity is available.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Last 30 days, based on delivered-by-cutoff versus assigned parcels.</p>
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">{ranking.slice(0, 4).map((item, index) => <div key={item.name} className="flex items-center justify-between rounded-md border border-border/70 px-3 py-2 text-sm"><span><span className="mr-2 font-mono text-muted-foreground">#{index + 1}</span>{item.name}</span><span className="font-semibold">{item.rate == null ? "—" : `${item.rate.toFixed(1)}%`}</span></div>)}</div>
             </div>
           </div>
         </Card>
