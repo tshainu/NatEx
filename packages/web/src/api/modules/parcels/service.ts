@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, like, lte, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, lt, or, sql } from "drizzle-orm";
 import { db } from "../../database";
 import type { DbTransaction } from "../../database/transaction";
 import { awbBatchLabel, parcel, parcelEvent, retiredTrackingNumber } from "../../database/schema/parcels";
+import { parcelTransfer } from "../../database/schema/transfers";
 import { prefixedId } from "../../shared/ulid";
 import { errors } from "../../shared/errors";
 import { enqueue } from "../../shared/outbox";
@@ -447,26 +448,30 @@ export async function publicTracking(awb: string): Promise<PublicTracking | null
   const row = await getParcelByAwb(awb);
   if (!row) return null;
 
-  const events = await db
+  const [events, openTransfer] = await Promise.all([
+    db
     .select({ toStatus: parcelEvent.toStatus, ts: parcelEvent.ts })
     .from(parcelEvent)
     .where(eq(parcelEvent.parcelId, row.id))
-    .orderBy(asc(parcelEvent.ts));
+    .orderBy(asc(parcelEvent.ts)),
+    db.select().from(parcelTransfer).where(and(eq(parcelTransfer.parcelId, row.id), isNull(parcelTransfer.completedAt))).limit(1),
+  ]);
 
   const status = row.status as ParcelStatus;
+  const currentLabel = openTransfer[0] ? "At Exchange Hub" : publicStatusLabel(status);
   return {
     awb: row.awb,
     status,
-    publicStatus: publicStatusLabel(status),
+    publicStatus: currentLabel,
     destinationArea: localityOf(row.destAddress),
     attempts: row.deliveryAttempts,
     bookedAt: row.createdAt,
     lastUpdatedAt: row.updatedAt,
-    timeline: events.map((e) => ({
+    timeline: [...events.map((e) => ({
       status: e.toStatus as ParcelStatus,
       label: publicStatusLabel(e.toStatus as ParcelStatus),
       ts: e.ts,
-    })),
+    })), ...(openTransfer[0] ? [{ status, label: "At Exchange Hub", ts: openTransfer[0].requestedAt }] : [])],
   };
 }
 

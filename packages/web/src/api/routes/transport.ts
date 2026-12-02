@@ -144,6 +144,22 @@ export const baggable = staffProc
   .input(z.object({}))
   .handler(({ context }) => transportService.baggableParcels(context.principal));
 
+export const transferPackage = transportProc
+  .input(z.object({ awb, destinationHubId: z.string().min(1), reason: z.string().trim().min(5).max(400) }))
+  .handler(({ input, context }) =>
+    mutate(
+      context,
+      input,
+      {
+        route: "transport.transferPackage",
+        entity: "parcels_parcel_transfer",
+        entityId: (r) => (r as { transfer: { id: string } }).transfer.id,
+        action: "parcel.transferred",
+      },
+      () => transportService.transferPackage(input, context.principal),
+    ),
+  );
+
 // --------------------------------------------------------------------- trips
 
 export const tripList = staffProc
@@ -436,6 +452,7 @@ export const transport = {
   bagSeal,
   bagBreakSeal,
   baggable,
+  transferPackage,
   bagPhotoUpload,
   bagPhotoAttach,
   bagPhotoView,

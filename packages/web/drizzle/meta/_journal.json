@@ -64,6 +64,20 @@
       "when": 1796178912038,
       "tag": "0008_naive_the_stranger",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796186708629,
+      "tag": "0009_cute_mandroid",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796186918355,
+      "tag": "0010_simple_james_howlett",
+      "breakpoints": true
     }
   ]
 }

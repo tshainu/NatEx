@@ -11,6 +11,7 @@
 export * from "./schema/identity";
 export * from "./schema/merchants";
 export * from "./schema/parcels";
+export * from "./schema/transfers";
 export * from "./schema/collection";
 export * from "./schema/routing";
 export * from "./schema/transport";

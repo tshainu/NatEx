@@ -8,6 +8,8 @@ import {
   hubScan,
   trip,
 } from "../../database/schema/transport";
+import { parcelTransfer } from "../../database/schema/transfers";
+import { runsheet, runsheetItem } from "../../database/schema/delivery";
 import { insertWithFreshCode } from "../../shared/codes";
 import { prefixedId } from "../../shared/ulid";
 import { isTransientDbError } from "../../shared/request-scope";
@@ -46,6 +48,7 @@ import type { ParcelStatus } from "../parcels/state-machine";
 export type BagRow = typeof bag.$inferSelect;
 export type BagItemRow = typeof bagItem.$inferSelect;
 export type TripRow = typeof trip.$inferSelect;
+export type ParcelTransferRow = typeof parcelTransfer.$inferSelect;
 
 const ARRIVAL_NOTICE_TEMPLATE_KEY = "parcel.arrived_at_hub";
 
@@ -123,6 +126,62 @@ export type ExceptionRow = typeof custodyException.$inferSelect;
 
 /** Statuses a parcel may hold and still be legally scanned into a bag (§6). */
 const BAGGABLE_FROM: readonly ParcelStatus[] = ["AtOriginHub", "AtDestHub"];
+
+async function activeTransferForParcel(parcelId: string): Promise<ParcelTransferRow | null> {
+  const [row] = await db.select().from(parcelTransfer).where(and(eq(parcelTransfer.parcelId, parcelId), isNull(parcelTransfer.completedAt))).limit(1);
+  return row ?? null;
+}
+
+export async function transferPackage(
+  input: { awb: string; destinationHubId: string; reason: string },
+  actor: Principal,
+): Promise<{ parcel: parcels.ParcelRow; transfer: ParcelTransferRow; sourceHubName: string; destinationHubName: string }> {
+  const reason = input.reason.trim();
+  if (reason.length < 5) errors.badRequest("Enter a transfer reason of at least 5 characters.");
+  const row = await parcels.getParcelByAwb(input.awb);
+  if (!row) errors.notFound(`Parcel ${input.awb}`);
+  if (!isGlobalScope(actor.role) && row!.branchId !== actor.branchId) {
+    errors.forbidden("This parcel is accountable to another hub.", { sourceHubId: row!.branchId });
+  }
+  if (row!.status !== "AtDestHub") {
+    errors.conflict(`Only a parcel at the destination hub can be transferred; this parcel is ${row!.status}.`, { status: row!.status });
+  }
+  if (row!.branchId === input.destinationHubId) errors.badRequest("Choose a different destination hub.");
+  const destination = await identity.getBranch(input.destinationHubId);
+  if (!destination || destination.status !== "active" || destination.type !== "hub") {
+    errors.badRequest("Choose an active destination hub.");
+  }
+  if (await activeTransferForParcel(row!.id)) errors.conflict("This parcel already has an open transfer.");
+
+  const [assignment] = await db.select({ itemId: runsheetItem.id, runCode: runsheet.code, runStatus: runsheet.status })
+    .from(runsheetItem)
+    .innerJoin(runsheet, eq(runsheet.id, runsheetItem.runsheetId))
+    .where(and(eq(runsheetItem.parcelId, row!.id), inArray(runsheet.status, ["draft", "dispatched"]), inArray(runsheetItem.state, ["pending", "failed"])))
+    .limit(1);
+  if (assignment) errors.conflict(`This parcel is assigned to active runsheet ${assignment.runCode}; remove it from that runsheet before transfer.`);
+
+  const source = await identity.getBranch(row!.branchId);
+  if (!source) errors.conflict("The parcel's current hub could not be resolved.");
+  const [transfer] = await db.insert(parcelTransfer).values({
+    id: prefixedId("xfer"),
+    parcelId: row!.id,
+    awb: row!.awb,
+    sourceHubId: row!.branchId,
+    destinationHubId: destination!.id,
+    reason,
+    requestedById: actor.userId,
+    requestedByName: actor.name,
+    requestedByRole: actor.role,
+  }).returning();
+  await logScan({ kind: "parcel_transfer", outcome: "accepted", branchId: row!.branchId, hubId: row!.branchId, awb: row!.awb, parcelId: row!.id, reason: `Transfer to ${destination!.name}: ${reason}`, actor });
+  return { parcel: row!, transfer: transfer!, sourceHubName: source!.name, destinationHubName: destination!.name };
+}
+
+async function completeTransfer(parcelId: string, destinationHubId: string, actor: Principal) {
+  const open = await activeTransferForParcel(parcelId);
+  if (!open || open.destinationHubId !== destinationHubId) return;
+  await db.update(parcelTransfer).set({ completedAt: new Date(), completedById: actor.userId, completedByName: actor.name }).where(and(eq(parcelTransfer.id, open.id), isNull(parcelTransfer.completedAt)));
+}
 
 // ------------------------------------------------------------------- scoping
 
@@ -609,6 +668,15 @@ export async function bulkScanIntoBag(
         reason: `Parcel is ${p.status}, not at a hub`,
         status: p.status as ParcelStatus,
       });
+      continue;
+    }
+
+    const openTransfer = await activeTransferForParcel(p.id);
+    if (openTransfer && openTransfer.destinationHubId !== row!.destHubId) {
+      const destination = await identity.getBranch(openTransfer.destinationHubId);
+      const reason = `This transferred parcel must be bagged to ${destination?.name ?? openTransfer.destinationHubId}.`;
+      await logScan({ kind: "bag_in", outcome: "rejected", branchId: row!.branchId, bagId: row!.id, awb: p.awb, parcelId: p.id, reason, actor, clientId: input.clientId });
+      rejected.push({ awb: p.awb, outcome: "rejected", reason, status: p.status as ParcelStatus });
       continue;
     }
 
@@ -1497,6 +1565,9 @@ export async function receiveBag(
         },
       );
       if (outcome.deduped) {
+        // A prior request may have committed the parcel transition but failed
+        // before closing the transfer ledger. Reconcile that close on retries.
+        await completeTransfer(item.parcelId, row!.destHubId, actor);
         duplicates.push({ awb, outcome: "duplicate", reason: "Scan already applied" });
         await logScan({
           kind: "parcel_in",
@@ -1512,6 +1583,7 @@ export async function receiveBag(
         });
         continue;
       }
+      await completeTransfer(item.parcelId, row!.destHubId, actor);
       received.push({ awb, outcome: "accepted", status: "AtDestHub" });
       await logScan({
         kind: "parcel_in",
@@ -2048,12 +2120,17 @@ export async function baggableParcels(scope: Principal) {
   const held = new Set(inLiveBag.map((r) => r.parcelId));
   const readyRows = rows.filter((r) => !held.has(r.id));
   const destinationLabels = await routing.destinationBranchLabels(readyRows.map((row) => row.destZoneId));
+  const branches = await identity.listBranches({ includeInactive: true });
+  const transferRows = await Promise.all(readyRows.map(async (row) => [row.id, await activeTransferForParcel(row.id)] as const));
+  const transferByParcel = new Map(transferRows);
   return readyRows.map((r) => ({
       id: r.id,
       awb: r.awb,
       status: r.status,
       weightGrams: r.weightGrams,
-      destinationBranchName: r.destZoneId ? destinationLabels.get(r.destZoneId) ?? null : null,
+      destinationBranchName: transferByParcel.get(r.id)?.destinationHubId
+        ? branches.find((b) => b.id === transferByParcel.get(r.id)!.destinationHubId)?.name ?? transferByParcel.get(r.id)!.destinationHubId
+        : r.destZoneId ? destinationLabels.get(r.destZoneId) ?? null : null,
       consigneeName: r.consigneeName,
       updatedAt: r.updatedAt,
     }));

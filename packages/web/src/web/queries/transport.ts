@@ -108,6 +108,13 @@ export function useBranches() {
   });
 }
 
+export function useParcelForTransfer(awb: string) {
+  return useQuery({
+    ...orpc.parcels.get.queryOptions({ input: { awbOrId: awb } }),
+    enabled: awb.trim().length >= 3,
+  });
+}
+
 /**
  * Every custody mutation invalidates everything: a scan changes a parcel's
  * status, the bag, the trip's load, the counts and possibly the exception
@@ -137,6 +144,17 @@ export function useBagCreate(handlers: {
     orpc.transport.bagCreate.mutationOptions(),
     handlers,
     "The bag could not be opened.",
+  );
+}
+
+export function useTransferPackage(handlers: {
+  onSuccess?: (result: unknown) => void;
+  onError?: (message: string) => void;
+}) {
+  return useCustodyMutation(
+    orpc.transport.transferPackage.mutationOptions(),
+    handlers,
+    "The parcel transfer could not be recorded.",
   );
 }
 

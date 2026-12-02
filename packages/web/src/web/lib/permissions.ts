@@ -74,6 +74,7 @@ const TRANSPORT_NAV: NavItem[] = [
   { label: "Bagging", to: "/ops/bagging" },
   { label: "Transit", to: "/ops/linehaul" },
   { label: "Inbound bags", to: "/ops/inbound" },
+  { label: "Transfer package", to: "/ops/transfer" },
   { label: "Scan log", to: "/ops/scan-log" },
   { label: "Exceptions", to: "/ops/exceptions" },
   // Building, ordering and dispatching a van is transportProc (transport, ops,

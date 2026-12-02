@@ -21,6 +21,7 @@
     { "path": "/ops/bagging", "title": "Bagging" },
     { "path": "/ops/linehaul", "title": "Transit" },
     { "path": "/ops/inbound", "title": "Inbound bags" },
+    { "path": "/ops/transfer", "title": "Transfer package" },
     { "path": "/ops/scan-log", "title": "Scan log" },
     { "path": "/ops/exceptions", "title": "Exceptions" },
     { "path": "/ops/sync-conflicts", "title": "Sync conflicts" },

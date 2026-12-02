@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `parcels_transfer_one_open_per_parcel` ON `parcels_parcel_transfer` (`parcel_id`) WHERE "parcels_parcel_transfer"."completed_at" IS NULL;

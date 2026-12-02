@@ -18,6 +18,7 @@ import OpsHubReceipt from "./pages/ops/hub-receipt";
 import OpsBagging from "./pages/ops/bagging";
 import OpsLinehaul from "./pages/ops/linehaul";
 import OpsInbound from "./pages/ops/inbound";
+import OpsTransfer from "./pages/ops/transfer";
 import OpsScanLog from "./pages/ops/scan-log";
 import OpsExceptions from "./pages/ops/exceptions";
 import OpsSyncConflicts from "./pages/ops/sync-conflicts";
@@ -218,6 +219,9 @@ function Routes() {
       </Portal>
       <Portal path="/ops/inbound">
         <OpsInbound />
+      </Portal>
+      <Portal path="/ops/transfer">
+        <OpsTransfer />
       </Portal>
       <Portal path="/ops/scan-log">
         <OpsScanLog />
