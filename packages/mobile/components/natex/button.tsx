@@ -129,6 +129,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyMedium,
     fontSize: Type.body,
     letterSpacing: 0.1,
+    textAlign: "center",
   },
   hint: { marginTop: 6, textAlign: "center" },
 });

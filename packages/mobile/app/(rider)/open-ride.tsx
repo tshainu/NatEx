@@ -93,19 +93,16 @@ export default function OpenRideScreen() {
 
   const selectedEndReason = endReason === "Other" ? endReasonOther.trim() : endReason;
   const displayedKilometres = distancePreview ?? active?.distanceMeters ?? 0;
-  const endAction = distancePreview == null
-    ? <Button title="End Ride & Calculate KM" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} />
-    : <Button title="Save ended ride" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} />;
-
-  return <Screen compactFooter={Boolean(active)} footer={active ? endAction : <Button title="Start Open ride" loading={start.isPending} disabled={!place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} />}>
+  return <Screen>
     <ScreenHeader title="Open ride" subtitle="GPS-recorded work outside a runsheet" />
     {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body></Panel> : null}
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
 
     <View style={styles.heroControls}>
-      <Button title="Start Ride" loading={start.isPending} disabled={Boolean(active) || !place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} style={styles.heroButton} />
-      <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title>
-      <Button title={distancePreview == null ? "End Ride" : "Save Ended Ride"} variant={distancePreview == null ? "danger" : "primary"} loading={end.isPending} disabled={!active || (distancePreview != null && !selectedEndReason)} onPress={() => distancePreview == null ? void previewDistance() : end.mutate()} style={styles.heroButton} />
+      {!active ? <Button title="Start Ride" loading={start.isPending} disabled={!place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} style={styles.heroButton} /> : null}
+      {active ? <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
+      {active && distancePreview == null ? <Button title="End Ride" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
+      {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
     </View>
 
     {active ? <Card style={{ borderColor: colors.primary, borderWidth: 1 }}>
@@ -122,11 +119,13 @@ export default function OpenRideScreen() {
         </Panel>
         <RouteMap title="TRAVELLED ROUTE" points={previewRoute} />
       </>}
-      <Label>STEP 4 · SELECT END REASON *</Label>
-      <Pressable disabled={distancePreview == null} onPress={() => setEndReasonPicker(true)} style={[styles.select, { borderColor: endReason ? colors.primary : colors.border, backgroundColor: colors.surface, opacity: distancePreview == null ? 0.55 : 1 }]}>
-        <Body>{distancePreview == null ? "End ride to enable reason" : endReason || "Select an end reason"}</Body>
-      </Pressable>
-      {distancePreview != null && endReason === "Other" ? <Input label="End reason *" value={endReasonOther} onChangeText={setEndReasonOther} placeholder="Enter the reason" /> : null}
+      {distancePreview != null ? <>
+        <Label>STEP 4 · SELECT END REASON *</Label>
+        <Pressable onPress={() => setEndReasonPicker(true)} style={[styles.select, { borderColor: endReason ? colors.primary : colors.border, backgroundColor: colors.surface }]}>
+          <Body>{endReason || "Select an end reason"}</Body>
+        </Pressable>
+        {endReason === "Other" ? <Input label="End reason *" value={endReasonOther} onChangeText={setEndReasonOther} placeholder="Enter the reason" /> : null}
+      </> : null}
     </Card> : <>
       <Card>
         <Body>Select the purpose, enter the visited place, then press Start Ride. GPS begins only after the trip starts.</Body>
