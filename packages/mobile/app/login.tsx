@@ -144,12 +144,6 @@ function LoginForm() {
           disabled={username.trim().length < 2 || password.length === 0}
           onPress={() => passwordLogin.mutate({ username: username.trim(), password })}
         />
-        <Button
-          title="Use phone + SMS code instead"
-          variant="ghost"
-          disabled={busy}
-          onPress={() => setMethod("phone")}
-        />
       </>
     ) : challenge ? (
       <>
@@ -309,7 +303,6 @@ function LoginForm() {
       </Panel>
       ) : null}
 
-      <Small style={styles.device}>Device {deviceId()}</Small>
     </Screen>
   );
 }
@@ -342,5 +335,4 @@ const styles = StyleSheet.create({
     minHeight: Space.minTouch,
     paddingVertical: 6,
   },
-  device: { opacity: 0.6 },
 });

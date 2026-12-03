@@ -1,5 +1,6 @@
 import React from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
+import * as Location from "expo-location";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/natex/button";
 import { Card, Panel } from "../../components/natex/card";
@@ -21,18 +22,26 @@ const TYPES = [
 ] as const;
 const END_REASONS = ["Trip completed", "Office returned", "Vehicle issue", "Emergency", "Other"] as const;
 
+function distanceBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const earthRadius = 6371000;
+  const toRadians = (value: number) => (value * Math.PI) / 180;
+  const dLat = toRadians(b.latitude - a.latitude);
+  const dLon = toRadians(b.longitude - a.longitude);
+  const lat1 = toRadians(a.latitude);
+  const lat2 = toRadians(b.latitude);
+  const haversine = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.sqrt(haversine));
+}
+
 export default function OpenRideScreen() {
   const colors = useColors();
   const queryClient = useQueryClient();
-  const [rideType, setRideType] = React.useState<(typeof TYPES)[number][0]>("marketing");
-  const [place, setPlace] = React.useState("");
-  const [reason, setReason] = React.useState("");
   const [endReason, setEndReason] = React.useState<(typeof END_REASONS)[number] | "">("");
   const [endReasonPicker, setEndReasonPicker] = React.useState(false);
   const [endReasonOther, setEndReasonOther] = React.useState("");
-  const [setupOpen, setSetupOpen] = React.useState(false);
   const [endLocation, setEndLocation] = React.useState<{ latitude: number; longitude: number } | null>(null);
   const [distancePreview, setDistancePreview] = React.useState<number | null>(null);
+  const [liveDistance, setLiveDistance] = React.useState<number | null>(null);
   const [previewRoute, setPreviewRoute] = React.useState<RoutePoint[]>([]);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -42,9 +51,10 @@ export default function OpenRideScreen() {
   const start = useMutation({
     mutationFn: async () => {
       const location = await currentRiderLocation();
-      return client.riderOperations.openRideStart({ rideType, place: place.trim(), reason: reason.trim() || null, ...location, clientId: randomUUID() });
+      return client.riderOperations.openRideStart({ rideType: "delivery_without_runsheet", place: "Open ride", reason: null, ...location, clientId: randomUUID() });
     },
     onSuccess: (ride) => {
+      setLiveDistance(0);
       void startOpenRideTracking(ride.id).then((tracking) => {
         setError(tracking.enabled ? null : (tracking.message ?? "GPS background tracking is unavailable; route coverage may be incomplete."));
       });
@@ -69,6 +79,7 @@ export default function OpenRideScreen() {
       setEndReasonOther("");
       setEndLocation(null);
       setDistancePreview(null);
+      setLiveDistance(null);
       setPreviewRoute([]);
       void queryClient.invalidateQueries({ queryKey: orpc.riderOperations.key() });
     },
@@ -92,15 +103,42 @@ export default function OpenRideScreen() {
     }
   };
 
+  React.useEffect(() => {
+    if (!active || distancePreview != null) return;
+    setLiveDistance(active.distanceMeters ?? 0);
+    let stopped = false;
+    let subscription: Location.LocationSubscription | null = null;
+    let previous: { latitude: number; longitude: number } | null = null;
+    void (async () => {
+      const permission = await Location.getForegroundPermissionsAsync();
+      if (permission.status !== "granted" || stopped) return;
+      subscription = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 10 },
+        (location) => {
+          const point = { latitude: location.coords.latitude, longitude: location.coords.longitude };
+          if (previous) {
+            const delta = distanceBetween(previous, point);
+            if (delta > 0 && delta < 5000) setLiveDistance((value) => (value ?? active.distanceMeters ?? 0) + delta);
+          }
+          previous = point;
+        },
+      );
+    })();
+    return () => {
+      stopped = true;
+      subscription?.remove();
+    };
+  }, [active?.id, distancePreview]);
+
   const selectedEndReason = endReason === "Other" ? endReasonOther.trim() : endReason;
-  const displayedKilometres = distancePreview ?? active?.distanceMeters ?? 0;
+  const displayedKilometres = distancePreview ?? liveDistance ?? active?.distanceMeters ?? 0;
   return <Screen>
     <ScreenHeader title="Open ride" subtitle="GPS-recorded work outside a runsheet" />
     {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body></Panel> : null}
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
 
     <View style={styles.heroControls}>
-      {!active ? <Button title="Start Ride" onPress={() => setSetupOpen(true)} style={styles.heroButton} /> : null}
+      {!active ? <Button title="Start Ride" loading={start.isPending} onPress={() => start.mutate()} style={styles.heroButton} /> : null}
       {active ? <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
       {active && distancePreview == null ? <Button title="End Ride" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
       {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
@@ -111,7 +149,7 @@ export default function OpenRideScreen() {
       <Title>{TYPES.find(([value]) => value === active.rideType)?.[1] ?? active.rideType}</Title>
       <Body>{active.place}</Body>
       <Small>Started {new Date(active.startedAt).toLocaleString()}</Small>
-      <Small>GPS route is recording every 30 seconds or 50 metres while this ride is active.</Small>
+      <Small>GPS route is recording in the background every 30 seconds or 50 metres while this ride is active.</Small>
       {distancePreview == null ? <Panel style={{ borderColor: colors.primary }}><Label color={colors.primary}>STEP 2</Label><Body>Press “End Ride & Calculate KM” to capture the ending GPS location and calculate the actual travelled kilometres.</Body></Panel> : <>
         <Panel style={{ borderColor: colors.primary }}>
           <Label color={colors.primary}>TOTAL TRAVELLED BEFORE SAVE</Label>
@@ -129,20 +167,6 @@ export default function OpenRideScreen() {
       </> : null}
     </Card> : null}
 
-    <Modal visible={setupOpen && !active} transparent animationType="slide" onRequestClose={() => setSetupOpen(false)}>
-      <Pressable style={styles.backdrop} onPress={() => setSetupOpen(false)}>
-        <Pressable style={[styles.sheet, { backgroundColor: colors.card }]} onPress={(event) => event.stopPropagation()}>
-          <Title>Start Ride</Title>
-          <Body>Select the purpose and enter the visited place before starting GPS tracking.</Body>
-          <View style={styles.choices}>{TYPES.map(([value, label]) => <Pressable key={value} onPress={() => setRideType(value)} style={[styles.choice, { borderColor: rideType === value ? colors.primary : colors.border, backgroundColor: rideType === value ? colors.primary : "transparent" }]}><Body color={rideType === value ? colors.primaryForeground : colors.foreground}>{rideType === value ? "✓ " : ""}{label}</Body></Pressable>)}</View>
-          {rideType === "other" ? <Input label="Reason *" value={reason} onChangeText={setReason} placeholder="Enter the reason" /> : null}
-          <Input label="VISITED PLACE *" value={place} onChangeText={setPlace} placeholder="Merchant, office, town or location" />
-          <Small>GPS coordinates are captured automatically when you press Start and End.</Small>
-          <Button title="Start Ride" loading={start.isPending} disabled={!place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} style={styles.modalButton} />
-        </Pressable>
-      </Pressable>
-    </Modal>
-
     <Modal visible={endReasonPicker} transparent animationType="slide" onRequestClose={() => setEndReasonPicker(false)}>
       <Pressable style={styles.backdrop} onPress={() => setEndReasonPicker(false)}>
         <View style={[styles.sheet, { backgroundColor: colors.card }]}>
@@ -157,7 +181,6 @@ export default function OpenRideScreen() {
 const styles = StyleSheet.create({
   heroControls: { alignItems: "center", gap: 14, paddingVertical: 8 },
   heroButton: { width: "82%" },
-  modalButton: { marginTop: 14 },
   heroKilometres: { fontSize: 36, lineHeight: 44, letterSpacing: 1.2, marginVertical: 8 },
   choices: { gap: 8, marginTop: 10, marginBottom: 12 },
   choice: { minHeight: 44, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14 },
