@@ -93,7 +93,7 @@ export default function OpenRideScreen() {
 
   const selectedEndReason = endReason === "Other" ? endReasonOther.trim() : endReason;
   const endAction = distancePreview == null
-    ? <Button title="End trip & calculate distance" loading={end.isPending} onPress={() => void previewDistance()} />
+    ? <Button title="End Ride & Calculate KM" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} />
     : <Button title="Save ended ride" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} />;
 
   return <Screen compactFooter={Boolean(active)} footer={active ? endAction : <Button title="Start Open ride" loading={start.isPending} disabled={!place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} />}>
@@ -107,19 +107,19 @@ export default function OpenRideScreen() {
       <Body>{active.place}</Body>
       <Small>Started {new Date(active.startedAt).toLocaleString()}</Small>
       <Small>GPS route is recording every 30 seconds or 50 metres while this ride is active.</Small>
-      {distancePreview == null ? <Panel style={{ borderColor: colors.primary }}><Label color={colors.primary}>STEP 2</Label><Body>Press “End trip & calculate distance” to capture the ending GPS location and calculate the actual travelled kilometres.</Body></Panel> : <>
+      {distancePreview == null ? <Panel style={{ borderColor: colors.primary }}><Label color={colors.primary}>STEP 2</Label><Body>Press “End Ride & Calculate KM” to capture the ending GPS location and calculate the actual travelled kilometres.</Body></Panel> : <>
         <Panel style={{ borderColor: colors.primary }}>
           <Label color={colors.primary}>TOTAL TRAVELLED BEFORE SAVE</Label>
-          <Title>{(distancePreview / 1000).toFixed(2)} km</Title>
+          <Title color={colors.success}>{(distancePreview / 1000).toFixed(2)} KM</Title>
           <Small>Review the travelled GPS route below. Select an end reason, then save.</Small>
         </Panel>
         <RouteMap title="TRAVELLED ROUTE" points={previewRoute} />
-        <Label>STEP 4 · SELECT END REASON *</Label>
-        <Pressable onPress={() => setEndReasonPicker(true)} style={[styles.select, { borderColor: endReason ? colors.primary : colors.border, backgroundColor: colors.surface }]}>
-          <Body>{endReason || "Select an end reason"}</Body>
-        </Pressable>
-        {endReason === "Other" ? <Input label="End reason *" value={endReasonOther} onChangeText={setEndReasonOther} placeholder="Enter the reason" /> : null}
       </>}
+      <Label>STEP 4 · SELECT END REASON *</Label>
+      <Pressable disabled={distancePreview == null} onPress={() => setEndReasonPicker(true)} style={[styles.select, { borderColor: endReason ? colors.primary : colors.border, backgroundColor: colors.surface, opacity: distancePreview == null ? 0.55 : 1 }]}>
+        <Body>{distancePreview == null ? "End ride to enable reason" : endReason || "Select an end reason"}</Body>
+      </Pressable>
+      {distancePreview != null && endReason === "Other" ? <Input label="End reason *" value={endReasonOther} onChangeText={setEndReasonOther} placeholder="Enter the reason" /> : null}
     </Card> : <>
       <Card>
         <Title>STEP 1 · START THE TRIP</Title>
