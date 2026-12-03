@@ -30,6 +30,7 @@ export default function OpenRideScreen() {
   const [endReason, setEndReason] = React.useState<(typeof END_REASONS)[number] | "">("");
   const [endReasonPicker, setEndReasonPicker] = React.useState(false);
   const [endReasonOther, setEndReasonOther] = React.useState("");
+  const [setupOpen, setSetupOpen] = React.useState(false);
   const [endLocation, setEndLocation] = React.useState<{ latitude: number; longitude: number } | null>(null);
   const [distancePreview, setDistancePreview] = React.useState<number | null>(null);
   const [previewRoute, setPreviewRoute] = React.useState<RoutePoint[]>([]);
@@ -99,7 +100,7 @@ export default function OpenRideScreen() {
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
 
     <View style={styles.heroControls}>
-      {!active ? <Button title="Start Ride" loading={start.isPending} disabled={!place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} style={styles.heroButton} /> : null}
+      {!active ? <Button title="Start Ride" onPress={() => setSetupOpen(true)} style={styles.heroButton} /> : null}
       {active ? <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
       {active && distancePreview == null ? <Button title="End Ride" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
       {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
@@ -126,15 +127,21 @@ export default function OpenRideScreen() {
         </Pressable>
         {endReason === "Other" ? <Input label="End reason *" value={endReasonOther} onChangeText={setEndReasonOther} placeholder="Enter the reason" /> : null}
       </> : null}
-    </Card> : <>
-      <Card>
-        <Body>Select the purpose, enter the visited place, then press Start Ride. GPS begins only after the trip starts.</Body>
-        <View style={styles.choices}>{TYPES.map(([value, label]) => <Pressable key={value} onPress={() => setRideType(value)} style={[styles.choice, { borderColor: rideType === value ? colors.primary : colors.border, backgroundColor: rideType === value ? colors.primary : "transparent" }]}><Body color={rideType === value ? colors.primaryForeground : colors.foreground}>{rideType === value ? "✓ " : ""}{label}</Body></Pressable>)}</View>
-        {rideType === "other" ? <Input label="Reason *" value={reason} onChangeText={setReason} placeholder="Enter the reason" /> : null}
-        <Input label="VISITED PLACE *" value={place} onChangeText={setPlace} placeholder="Merchant, office, town or location" />
-        <Small>GPS coordinates are captured automatically when you press Start and End. Meter readings are not required.</Small>
-      </Card>
-    </>}
+    </Card> : null}
+
+    <Modal visible={setupOpen && !active} transparent animationType="slide" onRequestClose={() => setSetupOpen(false)}>
+      <Pressable style={styles.backdrop} onPress={() => setSetupOpen(false)}>
+        <Pressable style={[styles.sheet, { backgroundColor: colors.card }]} onPress={(event) => event.stopPropagation()}>
+          <Title>Start Ride</Title>
+          <Body>Select the purpose and enter the visited place before starting GPS tracking.</Body>
+          <View style={styles.choices}>{TYPES.map(([value, label]) => <Pressable key={value} onPress={() => setRideType(value)} style={[styles.choice, { borderColor: rideType === value ? colors.primary : colors.border, backgroundColor: rideType === value ? colors.primary : "transparent" }]}><Body color={rideType === value ? colors.primaryForeground : colors.foreground}>{rideType === value ? "✓ " : ""}{label}</Body></Pressable>)}</View>
+          {rideType === "other" ? <Input label="Reason *" value={reason} onChangeText={setReason} placeholder="Enter the reason" /> : null}
+          <Input label="VISITED PLACE *" value={place} onChangeText={setPlace} placeholder="Merchant, office, town or location" />
+          <Small>GPS coordinates are captured automatically when you press Start and End.</Small>
+          <Button title="Start Ride" loading={start.isPending} disabled={!place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} style={styles.modalButton} />
+        </Pressable>
+      </Pressable>
+    </Modal>
 
     <Modal visible={endReasonPicker} transparent animationType="slide" onRequestClose={() => setEndReasonPicker(false)}>
       <Pressable style={styles.backdrop} onPress={() => setEndReasonPicker(false)}>
@@ -150,6 +157,7 @@ export default function OpenRideScreen() {
 const styles = StyleSheet.create({
   heroControls: { alignItems: "center", gap: 14, paddingVertical: 8 },
   heroButton: { width: "82%" },
+  modalButton: { marginTop: 14 },
   heroKilometres: { fontSize: 36, lineHeight: 44, letterSpacing: 1.2, marginVertical: 8 },
   choices: { gap: 8, marginTop: 10, marginBottom: 12 },
   choice: { minHeight: 44, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14 },
