@@ -92,6 +92,7 @@ export default function OpenRideScreen() {
   };
 
   const selectedEndReason = endReason === "Other" ? endReasonOther.trim() : endReason;
+  const displayedKilometres = distancePreview ?? active?.distanceMeters ?? 0;
   const endAction = distancePreview == null
     ? <Button title="End Ride & Calculate KM" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} />
     : <Button title="Save ended ride" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} />;
@@ -100,6 +101,12 @@ export default function OpenRideScreen() {
     <ScreenHeader title="Open ride" subtitle="GPS-recorded work outside a runsheet" />
     {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body></Panel> : null}
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
+
+    <View style={styles.heroControls}>
+      <Button title="Start Ride" loading={start.isPending} disabled={Boolean(active) || !place.trim() || (rideType === "other" && !reason.trim())} onPress={() => start.mutate()} style={styles.heroButton} />
+      <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title>
+      <Button title={distancePreview == null ? "End Ride" : "Save Ended Ride"} variant={distancePreview == null ? "danger" : "primary"} loading={end.isPending} disabled={!active || (distancePreview != null && !selectedEndReason)} onPress={() => distancePreview == null ? void previewDistance() : end.mutate()} style={styles.heroButton} />
+    </View>
 
     {active ? <Card style={{ borderColor: colors.primary, borderWidth: 1 }}>
       <Label color={colors.primary}>OPEN RIDE IN PROGRESS</Label>
@@ -122,11 +129,10 @@ export default function OpenRideScreen() {
       {distancePreview != null && endReason === "Other" ? <Input label="End reason *" value={endReasonOther} onChangeText={setEndReasonOther} placeholder="Enter the reason" /> : null}
     </Card> : <>
       <Card>
-        <Title>STEP 1 · START THE TRIP</Title>
-        <Body>Select the purpose, enter the visited place, then press Start Open ride. GPS begins only after the trip starts.</Body>
+        <Body>Select the purpose, enter the visited place, then press Start Ride. GPS begins only after the trip starts.</Body>
         <View style={styles.choices}>{TYPES.map(([value, label]) => <Pressable key={value} onPress={() => setRideType(value)} style={[styles.choice, { borderColor: rideType === value ? colors.primary : colors.border, backgroundColor: rideType === value ? colors.primary : "transparent" }]}><Body color={rideType === value ? colors.primaryForeground : colors.foreground}>{rideType === value ? "✓ " : ""}{label}</Body></Pressable>)}</View>
         {rideType === "other" ? <Input label="Reason *" value={reason} onChangeText={setReason} placeholder="Enter the reason" /> : null}
-        <Input label="Visited place *" value={place} onChangeText={setPlace} placeholder="Merchant, office, town or location" />
+        <Input label="VISITED PLACE *" value={place} onChangeText={setPlace} placeholder="Merchant, office, town or location" />
         <Small>GPS coordinates are captured automatically when you press Start and End. Meter readings are not required.</Small>
       </Card>
     </>}
@@ -143,6 +149,9 @@ export default function OpenRideScreen() {
 }
 
 const styles = StyleSheet.create({
+  heroControls: { alignItems: "center", gap: 14, paddingVertical: 8 },
+  heroButton: { width: "82%" },
+  heroKilometres: { fontSize: 36, lineHeight: 44, letterSpacing: 1.2, marginVertical: 8 },
   choices: { gap: 8, marginTop: 10, marginBottom: 12 },
   choice: { minHeight: 44, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14 },
   select: { minHeight: 48, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14, marginBottom: 10 },
