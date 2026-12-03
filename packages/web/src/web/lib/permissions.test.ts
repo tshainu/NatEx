@@ -53,8 +53,11 @@ describe("department navigation", () => {
     expect(mayVisit("nos_admin", "/ops/parcels")).toBe(true);
   });
 
-  test("operations navigation exposes delivery summary and SMS templates", () => {
+  test("hub managers see delivery summary but not sync conflicts or SMS templates", () => {
     expect(paths(["ops"])).toContain("/ops/reports/delivery-summary");
-    expect(paths(["ops"])).toContain("/ops/reports/delivery-sms-templates");
+    expect(paths(["ops"])).not.toContain("/ops/sync-conflicts");
+    expect(paths(["ops"])).not.toContain("/ops/reports/delivery-sms-templates");
+    expect(mayVisit("ops", "/ops/sync-conflicts")).toBe(false);
+    expect(mayVisit("ops", "/ops/reports/delivery-sms-templates")).toBe(false);
   });
 });

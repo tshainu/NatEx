@@ -15,6 +15,7 @@ import { MetricTile } from "@/components/natex/metric-tile";
 import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
 import { ExportCsvButton } from "@/components/natex/export-csv";
 import { useEntries, useReconciliation, useReverseEntry, useStale, type CodOut } from "@/queries/cod";
+import { useRiders } from "@/queries/delivery";
 import { EXPORT_PAGE, Figure, MerchantSelect, PAGE_SIZE, SectionTitle, useCanWriteMoney, useMerchantName } from "./shared";
 
 /**
@@ -44,11 +45,13 @@ const TYPE_VARIANT: Record<string, "brand" | "warn" | "good" | "bad" | "muted" |
 
 export function LedgerTab({ branchScoped = false, readOnly = false }: { branchScoped?: boolean; readOnly?: boolean } = {}) {
   const canWrite = useCanWriteMoney();
-  const merchantName = useMerchantName(!branchScoped);
-  const displayMerchantName = React.useCallback(
-    (id: string | null | undefined) => branchScoped ? id ?? "—" : merchantName(id),
-    [branchScoped, merchantName],
+  const merchantName = useMerchantName();
+  const riders = useRiders();
+  const riderName = React.useCallback(
+    (id: string | null | undefined) => id ? riders.data?.find((r) => r.id === id)?.name ?? id : "Unassigned",
+    [riders.data],
   );
+  const displayMerchantName = merchantName;
   const [type, setType] = React.useState<"" | EntryType>("");
   const [merchantId, setMerchantId] = React.useState("");
   const [awb, setAwb] = React.useState("");
@@ -93,6 +96,17 @@ export function LedgerTab({ branchScoped = false, readOnly = false }: { branchSc
     },
     { key: "awb", header: "Tracking number", width: "w-[140px]", cell: (r) => (r.awb ? <MonoCell>{r.awb}</MonoCell> : <span className="text-muted-foreground">—</span>) },
     { key: "merchant", header: "Merchant", cell: (r) => <span className="truncate">{r.merchantId ? merchantName(r.merchantId) : "—"}</span> },
+    {
+      key: "rider",
+      header: "Rider / holder",
+      width: "w-[180px]",
+      cell: (r) => (
+        <div className="min-w-0">
+          <p className="truncate">{riderName(r.riderId)}</p>
+          {r.riderId ? <Badge variant="good">Assigned</Badge> : <span className="text-[11px] text-muted-foreground">Not assigned</span>}
+        </div>
+      ),
+    },
     {
       key: "amount",
       header: "Amount",

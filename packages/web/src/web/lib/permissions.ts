@@ -84,6 +84,11 @@ const TRANSPORT_NAV: NavItem[] = [
 
 const TRANSPORT_PATHS = TRANSPORT_NAV.map((item) => item.to);
 
+const HUB_MANAGER_HIDDEN_PATHS = [
+  "/ops/sync-conflicts",
+  "/ops/reports/delivery-sms-templates",
+];
+
 const REPORTS_NAV: NavItem[] = [
   { label: "Parcel status & aging", to: "/ops/reports/parcels" },
   { label: "Delivery & failed attempts", to: "/ops/reports/delivery" },
@@ -268,7 +273,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
   }
   if (role === "ops")
     return [
-      { title: "Operations", items: OPS.nav },
+      { title: "Operations", items: OPS.nav.filter((item) => !HUB_MANAGER_HIDDEN_PATHS.includes(item.to)) },
       { title: "Transport", items: TRANSPORT_NAV },
       { title: "Reports", items: REPORTS_NAV },
     ];
@@ -303,6 +308,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 export function mayVisit(role: Role, path: string): boolean {
   if (role === "super_admin" || role === "nos_admin" || role === "gom") return true;
   if (path.startsWith("/ops")) {
+    if (role === "ops" && HUB_MANAGER_HIDDEN_PATHS.some((hiddenPath) => path.startsWith(hiddenPath))) return false;
     if (
       path.startsWith("/ops/reports/performance") ||
       path.startsWith("/ops/reports/delivery-summary") ||

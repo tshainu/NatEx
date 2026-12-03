@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Search } from "lucide-react";
 import { orpc, apiMessage } from "@/lib/api";
-import { date, humanise, amount, grams } from "@/lib/format";
+import { colomboToday, date, humanise, amount, grams } from "@/lib/format";
 import { BOARD_ORDER } from "@/lib/status";
 import { Input, Field } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -30,6 +30,24 @@ interface Row {
   createdAt: string | Date;
 }
 
+type DateFilter = "" | "today" | "yesterday" | "this_week" | "this_month" | "this_year" | "custom";
+
+function dateRange(filter: DateFilter, customFrom: string, customTo: string): { from?: string; to?: string } {
+  const today = colomboToday();
+  if (filter === "") return {};
+  if (filter === "custom") return { from: customFrom || undefined, to: customTo || undefined };
+  const todayAtMidnight = new Date(`${today}T00:00:00+05:30`);
+  const shift = (days: number) => new Date(todayAtMidnight.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+  if (filter === "today") return { from: today, to: today };
+  if (filter === "yesterday") return { from: shift(-1), to: shift(-1) };
+  if (filter === "this_week") {
+    const day = todayAtMidnight.getUTCDay();
+    return { from: shift(-((day + 6) % 7)), to: today };
+  }
+  if (filter === "this_month") return { from: `${today.slice(0, 8)}01`, to: today };
+  return { from: `${today.slice(0, 4)}-01-01`, to: today };
+}
+
 /** Parcel register. Server-side filtering and pagination; scope is server-side too. */
 export default function OpsParcels() {
   const { session } = useAuth();
@@ -37,11 +55,15 @@ export default function OpsParcels() {
   const [search, setSearch] = React.useState("");
   const [status, setStatus] = React.useState("");
   const [merchantId, setMerchantId] = React.useState("");
+  const [dateFilter, setDateFilter] = React.useState<DateFilter>("");
+  const [customFrom, setCustomFrom] = React.useState("");
+  const [customTo, setCustomTo] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [openAwb, setOpenAwb] = React.useState<string | null>(null);
 
   const debounced = useDebounced(search, 250);
-  React.useEffect(() => setPage(1), [debounced, status, merchantId]);
+  const range = dateRange(dateFilter, customFrom, customTo);
+  React.useEffect(() => setPage(1), [debounced, status, merchantId, dateFilter, customFrom, customTo]);
 
   const merchants = useQuery({
     ...orpc.merchants.options.queryOptions(),
@@ -56,6 +78,8 @@ export default function OpsParcels() {
         search: debounced.trim() || undefined,
         status: status ? [status] : undefined,
         merchantId: merchantId || undefined,
+        createdFrom: range.from,
+        createdTo: range.to,
       },
     }),
   );
@@ -190,7 +214,28 @@ export default function OpsParcels() {
                 ))}
               </Select>
             </Field>
-            {search || status || merchantId ? (
+            <Field label="Booked date" className="w-48">
+              <Select value={dateFilter} onChange={(e) => setDateFilter(e.target.value as DateFilter)}>
+                <option value="">All dates</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="this_week">This week</option>
+                <option value="this_month">This month</option>
+                <option value="this_year">This year</option>
+                <option value="custom">Custom date range</option>
+              </Select>
+            </Field>
+            {dateFilter === "custom" ? (
+              <>
+                <Field label="From" className="w-40">
+                  <Input type="date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} />
+                </Field>
+                <Field label="To" className="w-40">
+                  <Input type="date" value={customTo} min={customFrom || undefined} max={colomboToday()} onChange={(e) => setCustomTo(e.target.value)} />
+                </Field>
+              </>
+            ) : null}
+            {search || status || merchantId || dateFilter ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -198,6 +243,9 @@ export default function OpsParcels() {
                   setSearch("");
                   setStatus("");
                   setMerchantId("");
+                  setDateFilter("");
+                  setCustomFrom("");
+                  setCustomTo("");
                 }}
               >
                 Reset

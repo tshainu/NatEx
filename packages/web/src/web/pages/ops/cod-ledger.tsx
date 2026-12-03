@@ -18,7 +18,7 @@ export default function OpsCodLedger() {
 
   return (
     <Page
-      title="COD collections"
+      title={`COD collections · ${session?.user.branchName ?? "Network"}`}
       description={isOps
         ? "Read-only view of COD activity for your assigned hub and branches explicitly assigned to that hub by Admin. Finance retains settlement and correction controls."
         : "Administrator read-only view of COD activity across the network. Use Finance → COD ledger for settlement and correction controls."}
