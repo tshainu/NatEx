@@ -17,7 +17,7 @@ import { drain } from "../../lib/outbox";
 import { Fonts, Space, Type } from "../../constants/theme";
 import { useColors } from "../../hooks/use-colors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiMessage, orpc } from "../../lib/api";
+import { apiMessage, client, orpc } from "../../lib/api";
 import { Input } from "./input";
 import { flushRiderGps } from "../../lib/rider-gps";
 
@@ -33,6 +33,23 @@ export function SettingsScreen({ note }: { note?: string }) {
   const { user, role, signOut } = useAuth();
   const colors = useColors();
   const logoutClockOut = useMutation(orpc.hr.clockOut.mutationOptions());
+  const changePassword = useMutation({
+    mutationFn: (input: { currentPassword: string; newPassword: string }) => client.identity.changePassword(input),
+  });
+  const [passwordFormOpen, setPasswordFormOpen] = React.useState(false);
+  const [currentPassword, setCurrentPassword] = React.useState("");
+  const [newPassword, setNewPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [passwordMessage, setPasswordMessage] = React.useState<string | null>(null);
+
+  const resetPasswordForm = () => {
+    setPasswordFormOpen(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordMessage(null);
+    changePassword.reset();
+  };
 
   return (
     <Screen inTabs>
@@ -59,6 +76,35 @@ export function SettingsScreen({ note }: { note?: string }) {
       {role !== "rider" ? <Section title="Scanning" icon="barcode-outline">
         <ScanSwitches />
       </Section> : null}
+
+      <Section title="Security" icon="lock-closed-outline">
+        {!passwordFormOpen ? (
+          <MenuButton label="Change password" detail="Enter your current password and choose a new one" onPress={() => { setPasswordMessage(null); setPasswordFormOpen(true); }} />
+        ) : (
+          <View style={styles.passwordForm}>
+            <Input label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} />
+            <Input label="New password" value={newPassword} onChangeText={setNewPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} hint="At least 8 characters." />
+            <Input label="Confirm new password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} />
+            {passwordMessage ? <Small color={colors.statusWarn}>{passwordMessage}</Small> : null}
+            {changePassword.isError ? <Small color={colors.statusWarn}>{apiMessage(changePassword.error, "Could not change the password.")}</Small> : null}
+            {changePassword.isSuccess ? <Small color={colors.statusGood}>Password changed successfully.</Small> : null}
+            <Button
+              title="Save new password"
+              loading={changePassword.isPending}
+              disabled={!currentPassword || newPassword.length < 8 || newPassword !== confirmPassword}
+              onPress={() => {
+                if (newPassword !== confirmPassword) {
+                  setPasswordMessage("The new passwords do not match.");
+                  return;
+                }
+                setPasswordMessage(null);
+                changePassword.mutate({ currentPassword, newPassword });
+              }}
+            />
+            <Button title="Cancel" variant="ghost" disabled={changePassword.isPending} onPress={resetPasswordForm} />
+          </View>
+        )}
+      </Section>
 
       {/* ── Sync — rider only; transport has no offline outbox ───── */}
       {role === "rider" ? (
@@ -407,4 +453,5 @@ const styles = StyleSheet.create({
   formGap: { gap: 10 },
   leaveTypeButtons: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   leaveType: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderRadius: 10 },
+  passwordForm: { gap: 10 },
 });

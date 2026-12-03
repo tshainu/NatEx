@@ -55,6 +55,9 @@ export function Button({
     ghost: { bg: "transparent", fg: colors.mutedForeground, border: "transparent" },
   };
   const tone = palette[variant];
+  const buttonTone = isBlocked
+    ? { bg: colors.secondary, fg: colors.mutedForeground, border: colors.border }
+    : tone;
 
   return (
     <View>
@@ -69,8 +72,8 @@ export function Button({
           variant === "primary" ? styles.primarySize : styles.secondarySize,
           variant === "primary" ? styles.primaryLift : null,
           {
-            backgroundColor: tone.bg,
-            borderColor: tone.border,
+            backgroundColor: buttonTone.bg,
+            borderColor: buttonTone.border,
             // No transforms: a pressed state that moves the button under a
             // gloved thumb reads as a missed tap.
             opacity: isBlocked ? 0.45 : pressed ? 0.85 : 1,
@@ -79,11 +82,11 @@ export function Button({
         ]}
       >
         {loading ? (
-          <ActivityIndicator color={tone.fg} />
+          <ActivityIndicator color={buttonTone.fg} />
         ) : (
           <>
             {icon}
-            <Body color={tone.fg} style={styles.title}>
+            <Body color={buttonTone.fg} style={styles.title}>
               {title}
             </Body>
           </>

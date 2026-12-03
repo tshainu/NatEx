@@ -135,17 +135,7 @@ function LoginForm() {
     verify.reset();
   }
 
-  const footer =
-    method === "password" ? (
-      <>
-        <Button
-          title="Sign in"
-          loading={passwordLogin.isPending}
-          disabled={username.trim().length < 2 || password.length === 0}
-          onPress={() => passwordLogin.mutate({ username: username.trim(), password })}
-        />
-      </>
-    ) : challenge ? (
+  const footer = method === "password" ? null : challenge ? (
       <>
         <Button
           title="Verify and sign in"
@@ -239,6 +229,12 @@ function LoginForm() {
                 />
               </Pressable>
             }
+          />
+          <Button
+            title="Sign in"
+            loading={passwordLogin.isPending}
+            disabled={username.trim().length < 2 || password.length === 0}
+            onPress={() => passwordLogin.mutate({ username: username.trim(), password })}
           />
         </Card>
       ) : challenge ? (

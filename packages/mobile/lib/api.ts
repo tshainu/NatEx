@@ -128,6 +128,9 @@ export function apiMessage(error: unknown, fallback = "Something went wrong."): 
   };
   const detail = err.data?.detail ?? err.data?.title;
   const raw = detail ?? err.message ?? "";
+  if (/bad gateway|gateway timeout|network request failed|failed to fetch/i.test(raw)) {
+    return "Service temporarily unavailable. Check your connection and try again.";
+  }
   if (/may not perform this action|not authorized|unauthorized|forbidden|access denied/i.test(raw)) {
     return "Unauthorized for this";
   }

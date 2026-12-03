@@ -560,6 +560,27 @@ export async function loginWithPassword(params: {
   });
 }
 
+export async function changePassword(params: {
+  userId: string;
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: true }> {
+  const [account] = await db.select().from(user).where(eq(user.id, params.userId)).limit(1);
+  if (!account?.passwordHash || !(await verifySecret(params.currentPassword, account.passwordHash))) {
+    errors.unauthenticated("The current password is incorrect.");
+  }
+  await db.update(user).set({ passwordHash: await hashSecret(params.newPassword) }).where(eq(user.id, params.userId));
+  await writeAudit({
+    entity: "identity_user",
+    entityId: params.userId,
+    action: "identity.password_changed",
+    actor: { userId: params.userId, name: account!.name, role: account!.role as Role, roles: rolesOf(account!), branchId: account!.branchId },
+    before: { password: "[redacted]" },
+    after: { password: "[redacted]" },
+  });
+  return { ok: true };
+}
+
 async function revokeFamily(userId: string, rowId: string): Promise<void> {
   await db.update(refreshToken).set({ revokedAt: new Date() }).where(and(eq(refreshToken.id, rowId), eq(refreshToken.userId, userId)));
 }

@@ -165,6 +165,17 @@ export const logout = authedProc.handler(({ context }) =>
   ),
 );
 
+export const changePassword = authedProc
+  .input(z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(8).max(200) }))
+  .handler(({ input, context }) =>
+    mutate(
+      context,
+      input,
+      { route: "identity.changePassword", entity: "identity_user", entityId: () => context.principal.userId, action: "identity.password_change_requested" },
+      () => identityService.changePassword({ userId: context.principal.userId, ...input }),
+    ),
+  );
+
 export const listBranches = staffProc
   .input(z.object({ includeInactive: z.boolean().optional() }).optional())
   .handler(({ input, context }) => {
@@ -359,6 +370,7 @@ export const identity = {
   mobileWorkspaces,
   switchMobileRole,
   logout,
+  changePassword,
   listBranches,
   listRegions,
   createRegion,
