@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
-import MapView, { Marker, Polyline, type LatLng } from "react-native-maps";
+import MapView, { Marker, Polyline, UrlTile, type LatLng } from "react-native-maps";
 import { useColors } from "../../hooks/use-colors";
 import { Body, Label, Small } from "./text";
 import { Panel } from "./card";
@@ -14,7 +14,7 @@ export function RouteMap({ points, title = "GPS ROUTE" }: { points: RoutePoint[]
   if (!coordinates.length) return <Panel><Label>{title}</Label><Small>No route recorded for this period.</Small></Panel>;
   const first = coordinates[0]!;
   return <Panel style={styles.panel}>
-    <View style={styles.header}><Label color={colors.primary}>{title}</Label><Body color={colors.primary}>{points.length} GPS points</Body></View>
+    <View style={styles.header}><View><Label color={colors.primary}>{title}</Label><Small>© OpenStreetMap contributors © CARTO</Small></View><Body color={colors.primary}>{points.length} GPS points</Body></View>
     <MapView
       ref={map}
       style={styles.map}
@@ -22,7 +22,9 @@ export function RouteMap({ points, title = "GPS ROUTE" }: { points: RoutePoint[]
       onMapReady={() => { if (coordinates.length > 1) map.current?.fitToCoordinates(coordinates, { edgePadding: { top: 36, right: 36, bottom: 36, left: 36 }, animated: false }); }}
       showsUserLocation={false}
       showsCompass
+      mapType="none"
     >
+      <UrlTile urlTemplate="https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png" maximumZ={19} flipY={false} tileSize={256} />
       <Polyline coordinates={coordinates} strokeColor={colors.primary} strokeWidth={5} />
       <Marker coordinate={coordinates[0]!} title="Start" pinColor={colors.primary} />
       {coordinates.length > 1 ? <Marker coordinate={coordinates[coordinates.length - 1]!} title="End" pinColor={colors.statusWarn} /> : null}
