@@ -36,11 +36,11 @@ export default function OpsCodLedger() {
       </p>
       {summary.isError ? <ErrorNote>The scoped COD summary could not be loaded.</ErrorNote> : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <MetricTile label="Collected" value={data ? money(data.collectedCents) : "—"} />
-        <MetricTile label="Still with riders" value={data ? money(data.inRiderHandsCents) : "—"} />
-        <MetricTile label="Deposited" value={data ? money(data.depositedCents) : "—"} />
-        <MetricTile label="In branch safes" value={data ? money(data.inBranchSafeCents) : "—"} />
-        <MetricTile label="Banked" value={data ? money(data.bankedCents) : "—"} />
+        <MetricTile className="border-2 border-brand/35" label="Collected" value={data ? money(data.collectedCents) : "—"} />
+        <MetricTile className="border-2 border-brand/35" label="Still with riders" value={data ? money(data.inRiderHandsCents) : "—"} />
+        <MetricTile className="border-2 border-brand/35" label="Deposited" value={data ? money(data.depositedCents) : "—"} />
+        <MetricTile className="border-2 border-brand/35" label="In branch safes" value={data ? money(data.inBranchSafeCents) : "—"} />
+        <MetricTile className="border-2 border-brand/35" label="Banked" value={data ? money(data.bankedCents) : "—"} />
       </div>
       {viewCleared ? (
         <div className="rounded-lg border border-border bg-card px-5 py-8 text-center text-[13px] text-muted-foreground">COD Collections view cleared. Records are preserved; select Restore view to show them again.</div>
