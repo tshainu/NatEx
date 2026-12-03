@@ -83,23 +83,32 @@ export const entries = ledgerReadProc
   )
   .handler(async ({ input, context }) => {
     const { principal } = context;
+    const withRiderNames = async (result: Awaited<ReturnType<typeof service.listEntries>>) => {
+      const riderIds = [...new Set(result.rows.map((row) => row.riderId).filter((id): id is string => Boolean(id)))];
+      const riders = await Promise.all(riderIds.map(async (id) => [id, (await identityService.getUserById(id))?.name ?? null] as const));
+      const names = new Map(riders);
+      return {
+        ...result,
+        rows: result.rows.map((row) => ({ ...row, riderName: row.riderId ? names.get(row.riderId) ?? null : null })),
+      };
+    };
     const { branchId, ...filters } = input;
     if (principal.role === "merchant") {
       if (!principal.merchantId) errors.forbidden("This account is not linked to a merchant.");
       if (filters.merchantId && filters.merchantId !== principal.merchantId) {
         errors.forbidden("A merchant can only read its own ledger entries.");
       }
-      return service.listEntries({ ...filters, merchantId: principal.merchantId ?? undefined });
+      return withRiderNames(await service.listEntries({ ...filters, merchantId: principal.merchantId ?? undefined }));
     }
     if (principal.role === "rider") {
       assertRiderSelf(principal, filters.riderId ?? principal.userId, "A rider can only read their own ledger entries.");
-      return service.listEntries({ ...filters, riderId: principal.userId });
+      return withRiderNames(await service.listEntries({ ...filters, riderId: principal.userId }));
     }
     if (principal.role === "ops") {
       const branchIds = await opsCodBranchScope(principal, branchId);
-      return service.listEntries({ ...filters, branchIds });
+      return withRiderNames(await service.listEntries({ ...filters, branchIds }));
     }
-    return service.listEntries({ ...filters, branchIds: branchId ? [branchId] : undefined });
+    return withRiderNames(await service.listEntries({ ...filters, branchIds: branchId ? [branchId] : undefined }));
   });
 
 /**

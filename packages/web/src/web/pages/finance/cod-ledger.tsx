@@ -103,7 +103,7 @@ export function LedgerTab({ branchScoped = false, readOnly = false }: { branchSc
       cell: (r) => (
         <div className="min-w-0">
           <p className={r.riderId ? "truncate font-medium" : "truncate text-muted-foreground"}>
-            {riderName(r.riderId)}
+            {r.riderName ?? riderName(r.riderId)}
           </p>
         </div>
       ),
