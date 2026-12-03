@@ -37,6 +37,7 @@
       "expo-router",
       "expo-secure-store",
       "expo-font",
+      "react-native-maps",
       [
         "expo-image-picker",
         {

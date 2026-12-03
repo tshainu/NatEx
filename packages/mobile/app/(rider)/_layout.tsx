@@ -9,7 +9,7 @@ import { Alert } from "react-native";
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { orpc } from "../../lib/api";
-import { flushOpenRideGps, flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
+import { attachOpenRideTracking, flushOpenRideGps, flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
 import { useAuth } from "../../lib/auth";
 
@@ -45,6 +45,7 @@ function GpsDriver() {
       warned.current = false;
       return;
     }
+    if (openRide.data?.id) void attachOpenRideTracking(openRide.data.id);
     void startRiderGps().then((result) => {
       if (!result.enabled && !warned.current) {
         warned.current = true;

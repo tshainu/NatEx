@@ -70,6 +70,11 @@ export async function startOpenRideTracking(rideId: string): Promise<{ enabled: 
   return result;
 }
 
+/** Reconnect the native background task to the server's active ride after a cold start. */
+export async function attachOpenRideTracking(rideId: string): Promise<void> {
+  await AsyncStorage.setItem(ACTIVE_OPEN_RIDE_KEY, rideId);
+}
+
 export async function stopOpenRideTracking(): Promise<void> {
   await AsyncStorage.removeItem(ACTIVE_OPEN_RIDE_KEY);
   await AsyncStorage.removeItem(OPEN_RIDE_QUEUE_KEY);
