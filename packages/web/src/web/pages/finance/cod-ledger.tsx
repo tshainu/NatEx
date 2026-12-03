@@ -98,12 +98,13 @@ export function LedgerTab({ branchScoped = false, readOnly = false }: { branchSc
     { key: "merchant", header: "Merchant", cell: (r) => <span className="truncate">{r.merchantId ? merchantName(r.merchantId) : "—"}</span> },
     {
       key: "rider",
-      header: "Rider / holder",
+      header: "Rider",
       width: "w-[180px]",
       cell: (r) => (
         <div className="min-w-0">
-          <p className="truncate">{riderName(r.riderId)}</p>
-          {r.riderId ? <Badge variant="good">Assigned</Badge> : <span className="text-[11px] text-muted-foreground">Not assigned</span>}
+          <p className={r.riderId ? "truncate font-medium" : "truncate text-muted-foreground"}>
+            {riderName(r.riderId)}
+          </p>
         </div>
       ),
     },
