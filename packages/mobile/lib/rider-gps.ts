@@ -8,16 +8,25 @@ import { client } from "./api";
 const TASK = "natex-rider-gps";
 const QUEUE_KEY = "natex:rider:gps:queue";
 const ACTIVE_KEY = "natex:rider:gps:active";
+const ACTIVE_OPEN_RIDE_KEY = "natex:rider:gps:open-ride";
+const OPEN_RIDE_QUEUE_KEY = "natex:rider:gps:open-ride:queue";
 
 type QueuedPoint = { clientPointId: string; capturedAt: string; latitude: number; longitude: number; accuracyMeters: number; speedMps: number };
+type QueuedOpenRidePoint = QueuedPoint & { rideId: string };
 
 async function readQueue(): Promise<QueuedPoint[]> {
   try { return JSON.parse((await AsyncStorage.getItem(QUEUE_KEY)) ?? "[]") as QueuedPoint[]; } catch { return []; }
 }
 async function appendLocations(locations: Location.LocationObject[]) {
   const current = await readQueue();
-  const next = [...current, ...locations.map((location) => ({ clientPointId: randomUUID(), capturedAt: new Date(location.timestamp).toISOString(), latitude: location.coords.latitude, longitude: location.coords.longitude, accuracyMeters: location.coords.accuracy ?? 9999, speedMps: Math.max(0, location.coords.speed ?? 0) }))];
+  const nextPoints = locations.map((location) => ({ clientPointId: randomUUID(), capturedAt: new Date(location.timestamp).toISOString(), latitude: location.coords.latitude, longitude: location.coords.longitude, accuracyMeters: location.coords.accuracy ?? 9999, speedMps: Math.max(0, location.coords.speed ?? 0) }));
+  const next = [...current, ...nextPoints];
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(next.slice(-2000)));
+  const rideId = await AsyncStorage.getItem(ACTIVE_OPEN_RIDE_KEY);
+  if (rideId) {
+    const rideQueue = JSON.parse((await AsyncStorage.getItem(OPEN_RIDE_QUEUE_KEY)) ?? "[]") as QueuedOpenRidePoint[];
+    await AsyncStorage.setItem(OPEN_RIDE_QUEUE_KEY, JSON.stringify([...rideQueue, ...nextPoints.map((point) => ({ ...point, rideId }))].slice(-2000)));
+  }
 }
 
 if (!TaskManager.isTaskDefined(TASK)) {
@@ -52,6 +61,27 @@ export async function flushRiderGps(workDate?: string) {
   const result = await client.riderGps.points({ workDate, points: batch });
   const remaining = queue.slice(batch.length);
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+  return result;
+}
+
+export async function startOpenRideTracking(rideId: string): Promise<{ enabled: boolean; message?: string }> {
+  const result = await startRiderGps();
+  if (result.enabled) await AsyncStorage.setItem(ACTIVE_OPEN_RIDE_KEY, rideId);
+  return result;
+}
+
+export async function stopOpenRideTracking(): Promise<void> {
+  await AsyncStorage.removeItem(ACTIVE_OPEN_RIDE_KEY);
+  await AsyncStorage.removeItem(OPEN_RIDE_QUEUE_KEY);
+}
+
+export async function flushOpenRideGps() {
+  if (Platform.OS === "web") return { accepted: 0, rejected: 0, routeDistanceMeters: 0 };
+  const queue = JSON.parse((await AsyncStorage.getItem(OPEN_RIDE_QUEUE_KEY)) ?? "[]") as QueuedOpenRidePoint[];
+  if (!queue.length) return { accepted: 0, rejected: 0, routeDistanceMeters: 0 };
+  const batch = queue.slice(0, 500);
+  const result = await client.riderOperations.openRidePoints({ rideId: batch[0]!.rideId, points: batch.map(({ rideId: _rideId, ...point }) => point) });
+  await AsyncStorage.setItem(OPEN_RIDE_QUEUE_KEY, JSON.stringify(queue.slice(batch.length)));
   return result;
 }
 

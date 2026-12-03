@@ -21,6 +21,7 @@ export const openRide = sqliteTable(
     endReason: text("end_reason"),
     endLatE6: integer("end_lat_e6"),
     endLngE6: integer("end_lng_e6"),
+    routeDistanceMeters: integer("route_distance_meters"),
     endedById: text("ended_by_id"),
     endedByName: text("ended_by_name"),
     clientId: text("client_id"),
@@ -62,3 +63,25 @@ export const localDeliveryApproval = sqliteTable(
 
 export type OpenRideRow = typeof openRide.$inferSelect;
 export type LocalDeliveryApprovalRow = typeof localDeliveryApproval.$inferSelect;
+
+/** Accepted background GPS points belonging to an Open Ride route. */
+export const openRidePoint = sqliteTable(
+  "rider_open_ride_point",
+  {
+    id: text("id").primaryKey(),
+    rideId: text("ride_id").notNull().references(() => openRide.id),
+    riderId: text("rider_id").notNull(),
+    clientPointId: text("client_point_id").notNull(),
+    capturedAt: integer("captured_at", { mode: "timestamp" }).notNull(),
+    latitudeE6: integer("latitude_e6").notNull(),
+    longitudeE6: integer("longitude_e6").notNull(),
+    accuracyMeters: integer("accuracy_meters").notNull(),
+    speedMps: integer("speed_mps").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("rider_open_ride_point_client_uq").on(t.rideId, t.clientPointId),
+    index("rider_open_ride_point_ride_time_idx").on(t.rideId, t.capturedAt),
+  ],
+);
+
+export type OpenRidePointRow = typeof openRidePoint.$inferSelect;

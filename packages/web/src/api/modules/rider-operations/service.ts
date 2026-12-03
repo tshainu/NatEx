@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../database";
-import { localDeliveryApproval, openRide } from "../../database/schema/rider-operations";
+import { localDeliveryApproval, openRide, openRidePoint } from "../../database/schema/rider-operations";
 import { runsheet, runsheetItem } from "../../database/schema/delivery";
 import { parcel } from "../../database/schema/parcels";
 import type { Principal } from "../../shared/auth";
@@ -8,6 +8,7 @@ import { isGlobalScope } from "../../shared/auth";
 import { errors, isUniqueViolationOn } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { operationsBranchScope } from "../identity/service";
+import { gpsPointIsValid, gpsSegmentIsValid, haversineMeters as gpsHaversineMeters } from "../rider-gps/service";
 
 const ACTIVE_RUN_STATUSES = ["draft", "dispatched"] as const;
 const RIDE_TYPES = ["delivery_without_runsheet", "marketing", "merchant_visit", "office_purpose", "other"] as const;
@@ -26,7 +27,39 @@ function validateCoordinates(lat: number, lng: number) {
 export async function getOpenRide(principal: Principal) {
   assertRider(principal);
   const [ride] = await db.select().from(openRide).where(and(eq(openRide.riderId, principal.userId), eq(openRide.status, "open"))).orderBy(desc(openRide.startedAt)).limit(1);
-  return ride ?? null;
+  return ride ? withRoute(ride) : null;
+}
+
+type RoutePoint = { latitude: number; longitude: number; capturedAt: Date | string; accuracyMeters?: number | null };
+
+async function routePointsFor(rideId: string, riderId: string) {
+  return db.select().from(openRidePoint).where(and(eq(openRidePoint.rideId, rideId), eq(openRidePoint.riderId, riderId))).orderBy(asc(openRidePoint.capturedAt));
+}
+
+function routePointView(ride: { startedAt: Date; startLatE6: number | null; startLngE6: number | null }, points: Array<{ capturedAt: Date; latitudeE6: number; longitudeE6: number; accuracyMeters: number }>, end?: { latitude: number; longitude: number; capturedAt: Date }) {
+  const route: RoutePoint[] = [];
+  if (ride.startLatE6 != null && ride.startLngE6 != null) route.push({ latitude: ride.startLatE6 / 1e6, longitude: ride.startLngE6 / 1e6, capturedAt: ride.startedAt });
+  route.push(...points.map((point) => ({ latitude: point.latitudeE6 / 1e6, longitude: point.longitudeE6 / 1e6, capturedAt: point.capturedAt, accuracyMeters: point.accuracyMeters })));
+  if (end) route.push(end);
+  return route;
+}
+
+function routeDistanceMeters(points: RoutePoint[]) {
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1]!;
+    const current = points[index]!;
+    const distance = gpsHaversineMeters({ latitudeE6: Math.round(previous.latitude * 1e6), longitudeE6: Math.round(previous.longitude * 1e6) }, { latitudeE6: Math.round(current.latitude * 1e6), longitudeE6: Math.round(current.longitude * 1e6) });
+    const elapsed = Math.max(1, (new Date(current.capturedAt).getTime() - new Date(previous.capturedAt).getTime()) / 1000);
+    if (gpsSegmentIsValid(distance, elapsed)) total += distance;
+  }
+  return Math.round(total);
+}
+
+async function withRoute(ride: typeof openRide.$inferSelect) {
+  const points = await routePointsFor(ride.id, ride.riderId);
+  const routePoints = routePointView(ride, points, ride.endLatE6 != null && ride.endLngE6 != null && ride.endedAt ? { latitude: ride.endLatE6 / 1e6, longitude: ride.endLngE6 / 1e6, capturedAt: ride.endedAt } : undefined);
+  return { ...ride, routePoints, distanceMeters: ride.routeDistanceMeters ?? routeDistanceMeters(routePoints) };
 }
 
 export async function startOpenRide(input: { rideType: OpenRideType; reason?: string | null; place: string; latitude: number; longitude: number; clientId?: string | null }, actor: Principal) {
@@ -59,28 +92,53 @@ export async function endOpenRide(input: { rideId: string; endReason: string; la
   if (!endReason) errors.badRequest("Select a reason for ending the Open ride.");
   const [ride] = await db.select().from(openRide).where(and(eq(openRide.id, input.rideId), eq(openRide.riderId, actor.userId), eq(openRide.status, "open"))).limit(1);
   if (!ride) errors.notFound("Open ride");
-  const [updated] = await db.update(openRide).set({ status: "closed", endedAt: new Date(), endReason, endLatE6: Math.round(input.latitude * 1e6), endLngE6: Math.round(input.longitude * 1e6), endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
+  const endedAt = new Date();
+  const points = await routePointsFor(ride!.id, actor.userId);
+  const route = routePointView(ride!, points, { latitude: input.latitude, longitude: input.longitude, capturedAt: endedAt });
+  const [updated] = await db.update(openRide).set({ status: "closed", endedAt, endReason, endLatE6: Math.round(input.latitude * 1e6), endLngE6: Math.round(input.longitude * 1e6), routeDistanceMeters: routeDistanceMeters(route), endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
   if (!updated) errors.conflict("This Open ride was already ended.");
-  return updated!;
+  return { ...updated!, routePoints: route, distanceMeters: updated!.routeDistanceMeters ?? 0 };
+}
+
+export async function previewOpenRideEnd(input: { rideId: string; latitude: number; longitude: number }, actor: Principal) {
+  assertRider(actor);
+  validateCoordinates(input.latitude, input.longitude);
+  const [ride] = await db.select().from(openRide).where(and(eq(openRide.id, input.rideId), eq(openRide.riderId, actor.userId), eq(openRide.status, "open"))).limit(1);
+  if (!ride) errors.notFound("Open ride");
+  const points = await routePointsFor(ride!.id, actor.userId);
+  const route = routePointView(ride!, points, { latitude: input.latitude, longitude: input.longitude, capturedAt: new Date() });
+  return { distanceMeters: routeDistanceMeters(route), routePoints: route };
+}
+
+export async function appendOpenRidePoints(input: { rideId: string; points: Array<{ clientPointId: string; capturedAt: string; latitude: number; longitude: number; accuracyMeters: number; speedMps?: number | null }> }, actor: Principal) {
+  assertRider(actor);
+  const [ride] = await db.select().from(openRide).where(and(eq(openRide.id, input.rideId), eq(openRide.riderId, actor.userId), eq(openRide.status, "open"))).limit(1);
+  if (!ride) errors.notFound("Open ride");
+  const previousRows = await routePointsFor(ride!.id, actor.userId);
+  let previous: { latitudeE6: number; longitudeE6: number; capturedAt: Date } | null = previousRows.at(-1) ? { latitudeE6: previousRows.at(-1)!.latitudeE6, longitudeE6: previousRows.at(-1)!.longitudeE6, capturedAt: previousRows.at(-1)!.capturedAt } : null;
+  let accepted = 0;
+  let rejected = 0;
+  for (const point of [...input.points].sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt))) {
+    if (!gpsPointIsValid(point)) { rejected += 1; continue; }
+    const current = { latitudeE6: Math.round(point.latitude * 1e6), longitudeE6: Math.round(point.longitude * 1e6) };
+    if (previous) {
+      const distance = gpsHaversineMeters(previous, current);
+      const elapsed = Math.max(1, (Date.parse(point.capturedAt) - previous.capturedAt.getTime()) / 1000);
+      if (!gpsSegmentIsValid(distance, elapsed)) { rejected += 1; continue; }
+    }
+    const inserted = await db.insert(openRidePoint).values({ id: prefixedId("orp"), rideId: ride!.id, riderId: actor.userId, clientPointId: point.clientPointId, capturedAt: new Date(point.capturedAt), latitudeE6: current.latitudeE6, longitudeE6: current.longitudeE6, accuracyMeters: Math.round(point.accuracyMeters), speedMps: Math.max(0, Math.round(point.speedMps ?? 0)) }).onConflictDoNothing({ target: [openRidePoint.rideId, openRidePoint.clientPointId] }).returning({ id: openRidePoint.id });
+    if (!inserted.length) continue;
+    previous = { ...current, capturedAt: new Date(point.capturedAt) };
+    accepted += 1;
+  }
+  return { accepted, rejected, routeDistanceMeters: routeDistanceMeters(routePointView(ride!, await routePointsFor(ride!.id, actor.userId))) };
 }
 
 export async function listOwnOpenRides(input: { from?: string; to?: string }, actor: Principal) {
   assertRider(actor);
   const rows = await db.select().from(openRide).where(eq(openRide.riderId, actor.userId)).orderBy(desc(openRide.startedAt));
-  return rows.filter((row) => (!input.from || row.startedAt >= new Date(`${input.from}T00:00:00.000Z`)) && (!input.to || row.startedAt <= new Date(`${input.to}T23:59:59.999Z`))).map((row) => ({
-    ...row,
-    distanceMeters: row.startLatE6 != null && row.startLngE6 != null && row.endLatE6 != null && row.endLngE6 != null ? Math.round(haversineMeters(row.startLatE6, row.startLngE6, row.endLatE6, row.endLngE6)) : 0,
-  }));
-}
-
-function haversineMeters(lat1E6: number, lng1E6: number, lat2E6: number, lng2E6: number) {
-  const radius = 6_371_000;
-  const lat1 = lat1E6 / 1e6 * Math.PI / 180;
-  const lat2 = lat2E6 / 1e6 * Math.PI / 180;
-  const dLat = lat2 - lat1;
-  const dLng = (lng2E6 - lng1E6) / 1e6 * Math.PI / 180;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * radius * Math.asin(Math.sqrt(h));
+  const selected = rows.filter((row) => (!input.from || row.startedAt >= new Date(`${input.from}T00:00:00.000Z`)) && (!input.to || row.startedAt <= new Date(`${input.to}T23:59:59.999Z`)));
+  return Promise.all(selected.map((row) => withRoute(row)));
 }
 
 export async function listLocalDeliveryApprovals(actor: Principal) {

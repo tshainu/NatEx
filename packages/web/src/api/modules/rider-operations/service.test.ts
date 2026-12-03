@@ -5,6 +5,7 @@ process.env.DATABASE_AUTH_TOKEN = "dummy-local-token";
 
 const { db } = await import("../../database");
 const { openRide } = await import("../../database/schema/rider-operations");
+const { openRidePoint } = await import("../../database/schema/rider-operations");
 const { runsheet } = await import("../../database/schema/delivery");
 const service = await import("./service");
 
@@ -17,6 +18,7 @@ const actor = {
 };
 
 beforeEach(async () => {
+  await db.delete(openRidePoint);
   await db.delete(openRide);
   await db.delete(runsheet);
 });
@@ -47,5 +49,26 @@ describe("Open ride safety contract", () => {
   test("blocks start while the rider has an active draft runsheet", async () => {
     await db.insert(runsheet).values({ id: "rsh-active-test", code: "RS-OPEN-TEST", riderId: actor.userId, riderName: actor.name, branchId: actor.branchId, hubId: actor.branchId, runDate: "2026-12-02", status: "draft" });
     await expect(service.startOpenRide({ rideType: "marketing", place: "Merchant", latitude: 6.9, longitude: 79.8 }, actor)).rejects.toThrow("RS-OPEN-TEST");
+  });
+
+  test("accepts route points, rejects invalid points, previews route distance, and persists it on end", async () => {
+    const started = await service.startOpenRide({ rideType: "marketing", place: "Merchant", latitude: 6.9, longitude: 79.8, clientId: "client-route-001" }, actor);
+    const capturedAt = new Date(started.startedAt.getTime() + 1000).toISOString();
+    const synced = await service.appendOpenRidePoints({ rideId: started.id, points: [
+      { clientPointId: "route-point-001", capturedAt, latitude: 6.90005, longitude: 79.8, accuracyMeters: 10, speedMps: 5 },
+      { clientPointId: "route-point-invalid", capturedAt, latitude: 91, longitude: 79.8, accuracyMeters: 10, speedMps: 5 },
+    ] }, actor);
+    expect(synced.accepted).toBe(1);
+    expect(synced.rejected).toBe(1);
+    expect(synced.routeDistanceMeters).toBeGreaterThan(0);
+
+    const preview = await service.previewOpenRideEnd({ rideId: started.id, latitude: 6.9001, longitude: 79.8 }, actor);
+    expect(preview.routePoints.length).toBe(3);
+    expect(preview.distanceMeters).toBeGreaterThan(0);
+
+    const ended = await service.endOpenRide({ rideId: started.id, endReason: "Trip completed", latitude: 6.9001, longitude: 79.8 }, actor);
+    expect(ended.distanceMeters).toBeGreaterThan(0);
+    const [saved] = await db.select({ routeDistanceMeters: openRide.routeDistanceMeters }).from(openRide);
+    expect(saved?.routeDistanceMeters).toBe(ended.distanceMeters);
   });
 });

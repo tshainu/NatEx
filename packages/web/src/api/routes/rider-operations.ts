@@ -4,6 +4,7 @@ import * as service from "../modules/rider-operations/service";
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD.");
 const gps = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
+const routePoint = z.object({ clientPointId: z.string().min(8).max(100), capturedAt: z.string().datetime(), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracyMeters: z.number().min(0).max(10000), speedMps: z.number().min(0).max(1000).nullish() });
 const rideType = z.enum(["delivery_without_runsheet", "marketing", "merchant_visit", "office_purpose", "other"]);
 
 export const openRideStart = riderProc.input(z.object({
@@ -25,6 +26,13 @@ export const openRideEnd = riderProc.input(z.object({ rideId: z.string().min(1),
   entityId: () => input.rideId,
   action: "rider.open_ride_ended",
 }, () => service.endOpenRide(input, context.principal)));
+export const openRidePreviewEnd = riderProc.input(z.object({ rideId: z.string().min(1), ...gps.shape })).handler(({ context, input }) => service.previewOpenRideEnd(input, context.principal));
+export const openRidePoints = riderProc.input(z.object({ rideId: z.string().min(1), points: z.array(routePoint).min(1).max(500) })).handler(({ context, input }) => mutate(context, input, {
+  route: "riderOperations.openRidePoints",
+  entity: "rider_open_ride_point",
+  entityId: () => input.rideId,
+  action: "rider.open_ride_points_synced",
+}, () => service.appendOpenRidePoints(input, context.principal)));
 
 export const openRideCurrent = riderProc.input(z.object({})).handler(({ context }) => service.getOpenRide(context.principal));
 export const openRideOwn = riderProc.input(z.object({ from: isoDay.optional(), to: isoDay.optional() }).refine((v) => !v.from || !v.to || v.from <= v.to, "End date must be on or after start date.")).handler(({ context, input }) => service.listOwnOpenRides(input, context.principal));
@@ -50,6 +58,8 @@ export const localDeliveryApprovalDecide = opsProc.input(z.object({
 export const riderOperations = {
   openRideStart,
   openRideEnd,
+  openRidePreviewEnd,
+  openRidePoints,
   openRideCurrent,
   openRideOwn,
   localDeliveryApprovals,

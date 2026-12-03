@@ -9,7 +9,7 @@ import { Alert } from "react-native";
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { orpc } from "../../lib/api";
-import { flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
+import { flushOpenRideGps, flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
 import { useAuth } from "../../lib/auth";
 
@@ -32,14 +32,16 @@ function OutboxDriver() {
 function GpsDriver() {
   const { role } = useAuth();
   const status = useQuery({ ...orpc.hr.clockStatus.queryOptions({ input: {} }), enabled: role === "rider", refetchInterval: 30_000 });
+  const openRide = useQuery({ ...orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }), enabled: role === "rider", refetchInterval: 30_000 });
   // The daily timesheet is an aggregate and may contain the previous closed
   // session. The session list is authoritative when the rider clocks in/out
   // repeatedly during the same day.
   const clockedIn = Boolean(status.data?.openSession);
+  const trackingRequired = clockedIn || Boolean(openRide.data);
   const warned = useRef(false);
   useEffect(() => {
-    if (!clockedIn) {
-      void (async () => { await flushRiderGps(status.data?.workDate); await stopRiderGps(); })();
+    if (!trackingRequired) {
+      void (async () => { await flushRiderGps(status.data?.workDate); await flushOpenRideGps().catch(() => undefined); await stopRiderGps(); })();
       warned.current = false;
       return;
     }
@@ -49,9 +51,9 @@ function GpsDriver() {
         Alert.alert("GPS is required for your shift", result.message ?? "Switch on GPS permission so NatEx can record your route while you are clocked in.");
       }
     });
-    const timer = setInterval(() => { void flushRiderGps(status.data?.workDate); }, 30_000);
+    const timer = setInterval(() => { void flushRiderGps(status.data?.workDate); void flushOpenRideGps().catch(() => undefined); }, 30_000);
     return () => clearInterval(timer);
-  }, [clockedIn, status.data?.workDate]);
+  }, [clockedIn, trackingRequired, status.data?.workDate]);
   return null;
 }
 
