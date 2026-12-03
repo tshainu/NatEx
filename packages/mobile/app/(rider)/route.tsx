@@ -12,13 +12,13 @@ import { useColors } from "../../hooks/use-colors";
 
 function isoDate(value: Date) { return value.toISOString().slice(0, 10); }
 function dateValue(value: string) { return new Date(`${value}T12:00:00`); }
-function monthStart() { const d = new Date(); d.setDate(1); return isoDate(d); }
+function lastSevenDaysStart() { const d = new Date(); d.setDate(d.getDate() - 6); return isoDate(d); }
 function km(value: number) { return (value / 1000).toFixed(2); }
 function rideLabel(value: string) { return value === "runsheet" ? "Runsheet" : value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
 
 export default function RiderRouteScreen() {
   const colors = useColors();
-  const [from, setFrom] = useState(monthStart());
+  const [from, setFrom] = useState(lastSevenDaysStart());
   const [to, setTo] = useState(isoDate(new Date()));
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);

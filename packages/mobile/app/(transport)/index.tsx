@@ -21,7 +21,7 @@ import { useColors } from "../../hooks/use-colors";
  * asking "what is still on my floor", not "show me everything ever bagged".
  */
 const FILTERS = [
-  { key: "live", label: "On the floor", status: ["open", "sealed"] as const },
+  { key: "live", label: "Sealed", status: ["sealed"] as const },
   { key: "moving", label: "In transit", status: ["in_transit"] as const },
   { key: "done", label: "Closed", status: ["received", "reconciled", "cancelled"] as const },
 ] as const;
@@ -55,21 +55,18 @@ export default function TransportBagsScreen() {
   // The API scopes rows to this transport user's hub, so all open and sealed
   // outbound bags remain available for the next trip.
   const rows = bags.data ?? [];
-  const floorCutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const visibleRows = active.key === "live"
-    ? rows.filter((row) => row.status !== "open" || new Date(row.createdAt).getTime() >= floorCutoff)
-    : rows;
-  const visibleOpenCount = visibleRows.filter((row) => row.status === "open").length;
+  const visibleRows = rows.filter((row) => row.status !== "open" && Boolean(row.sealNumber));
   const visibleSealedCount = visibleRows.filter((row) => row.status === "sealed").length;
 
   const footer = creating ? (
-    <>
+    <View style={styles.actions}>
       <Button
         title="Create bag"
         loading={create.isPending}
         disabled={!destHubId}
         hint={!destHubId ? "Choose a destination hub" : undefined}
         onPress={() => destHubId && create.mutate(destHubId)}
+        style={styles.action}
       />
       <Button
         title="Cancel"
@@ -79,8 +76,9 @@ export default function TransportBagsScreen() {
           setCreating(false);
           create.reset();
         }}
+        style={styles.action}
       />
-    </>
+    </View>
   ) : null;
 
   return (
@@ -100,8 +98,8 @@ export default function TransportBagsScreen() {
       />
 
       {counts.data ? (
-        <StatRow>
-          <Stat label="Open" value={active.key === "live" ? visibleOpenCount : counts.data.bagsOpen} />
+      <StatRow>
+          <Stat label="Open" value={0} />
           <Stat
             label="Sealed"
             value={active.key === "live" ? visibleSealedCount : counts.data.bagsSealed}
@@ -254,5 +252,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: Space.unit,
   },
+  actions: { flexDirection: "row", gap: Space.unit, alignItems: "stretch" },
+  action: { flex: 1, width: undefined },
   floatingButton: { width: 142, borderRadius: Space.radiusPill },
 });

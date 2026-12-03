@@ -15,7 +15,7 @@ export default function MyRunSheetsScreen() {
   const colors = useColors();
   const { user } = useAuth();
   const runs = useQuery({
-    ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 100, riderId: user?.id } }),
+    ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 100, riderId: user?.id, status: ["draft", "dispatched"] } }),
     enabled: Boolean(user?.id),
     retry: false,
   });
@@ -26,7 +26,7 @@ export default function MyRunSheetsScreen() {
     {runs.isPending ? <Small>Loading your run sheets…</Small> : null}
     {runs.isSuccess && runs.data.length === 0 ? <Empty title="No run sheets assigned" detail="Your hub will add a run sheet here when a delivery route is assigned to you." /> : null}
     <Section>{(runs.data ?? []).map((run) => <Card key={run.id} onPress={() => router.push(`/(rider)/my-runsheet/${run.id}`)} accessibilityLabel={`Open run sheet ${run.code}`}>
-      <ViewRow><ViewFlex><Label color={run.status === "dispatched" ? colors.primary : colors.mutedForeground}>{run.status === "dispatched" ? "READY FOR DELIVERY" : run.status.toUpperCase()}</Label><Title>{run.code}</Title><Small>{run.runDate} · {run.hubId}</Small></ViewFlex><LifecyclePill status={run.status} /></ViewRow>
+      <ViewRow><ViewFlex><Label color={run.status === "dispatched" ? colors.primary : colors.mutedForeground}>{run.status === "dispatched" ? "READY FOR DELIVERY" : "DRAFT"}</Label><Title>{run.runDate}</Title><Small>{run.hubId}</Small></ViewFlex><LifecyclePill status={run.status} /></ViewRow>
       <ViewRow><Badge>{plural(run.plannedCount, "parcel")}</Badge><Badge>{`${money(run.codExpectedCents)} COD`}</Badge><Small>{run.createdByName ?? "Hub-assigned"}</Small></ViewRow>
     </Card>)}</Section>
   </Screen>;

@@ -100,7 +100,7 @@ export function Screen({
               const nextHeight = Math.ceil(event.nativeEvent.layout.height);
               setFooterHeight((current) => current === nextHeight ? current : nextHeight);
             }}
-            style={[styles.footer, compactFooter ? styles.compactFooter : null, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: compactFooter ? Math.max(Space.unit, insets.bottom) : Math.max(Space.page, insets.bottom + Space.unit) }]}
+            style={[styles.footer, compactFooter ? styles.compactFooter : null, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: compactFooter ? Math.max(4, insets.bottom) : Math.max(Space.page, insets.bottom + Space.unit) }]}
           >
             {footer}
           </View>
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
       },
     }),
   },
-  compactFooter: { padding: Space.unit, paddingTop: Space.unit },
+  compactFooter: { padding: 6, paddingTop: 5 },
   floating: {
     position: "absolute",
     right: Space.page,

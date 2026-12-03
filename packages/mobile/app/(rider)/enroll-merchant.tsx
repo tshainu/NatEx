@@ -56,7 +56,7 @@ export default function EnrollMerchantScreen() {
   const canSubmit = businessName.trim().length >= 2 && businessPhone.trim().length >= 9 && contactName.trim().length >= 2 && phone.trim().length >= 9 && district.trim().length >= 2;
   const submit = () => enrollment.mutate({ name: businessName, contactName, contactPhone: phone, address: district, vatNo: account || null, codEnabled: true, podPolicy: "signature" });
 
-  return <Screen footer={<View style={styles.actions}><Button title="Submit" loading={enrollment.isPending} disabled={!canSubmit} onPress={submit} style={styles.action} /><Button title="Cancel" variant="secondary" onPress={() => router.back()} style={styles.action} /></View>}>
+  return <Screen compactFooter footer={<View style={styles.actions}><Button title="Submit" loading={enrollment.isPending} disabled={!canSubmit} onPress={submit} style={styles.action} /><Button title="Cancel" variant="secondary" onPress={() => router.back()} style={styles.action} /></View>}>
     <ScreenHeader title="Enrol New Merchant" subtitle="Capture the business details for NOS approval." />
     <Card style={{ ...styles.hero, backgroundColor: colors.primary }}><View style={styles.heroIcon}><Ionicons name="storefront-outline" size={20} color={colors.primaryForeground} /></View><View style={styles.heroCopy}><Title color={colors.primaryForeground}>Grow your route</Title><Small color="#E8F6EC">A compact application for new merchant leads.</Small></View></Card>
     {enrollment.error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{apiMessage(enrollment.error, "Could not submit this enrollment.")}</Body></Panel> : null}

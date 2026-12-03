@@ -176,14 +176,15 @@ export default function BagScreen() {
     );
   } else if (bag?.status === "sealed") {
     footer = (
-      <>
+      <View style={styles.actions}>
         <Button
           title="Load onto a trip"
           variant="secondary"
           onPress={() => router.push("/(transport)/trips")}
+          style={styles.action}
         />
-        <Button title="Break seal" variant="ghost" onPress={() => setMode("break")} />
-      </>
+        <Button title="Break seal" variant="ghost" onPress={() => setMode("break")} style={styles.action} />
+      </View>
     );
   } else {
     footer = <Button title="Back to bags" variant="secondary" onPress={() => router.back()} />;
@@ -402,4 +403,6 @@ const styles = StyleSheet.create({
   photo: { width: "100%", aspectRatio: 4 / 3, borderRadius: Space.radius },
   flex: { flex: 1 },
   row: { flexDirection: "row", alignItems: "center", gap: Space.unit * 1.5 },
+  actions: { flexDirection: "row", gap: Space.unit, alignItems: "stretch" },
+  action: { flex: 1, width: undefined },
 });
