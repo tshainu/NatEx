@@ -24,6 +24,14 @@ const TYPES = [
 ] as const;
 const END_REASONS = ["Trip completed", "Office returned", "Vehicle issue", "Emergency", "Other"] as const;
 
+async function flushOpenRideBestEffort() {
+  try {
+    await flushOpenRideGps();
+  } catch {
+    // Queued background points must never prevent final GPS capture.
+  }
+}
+
 function distanceBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
   const earthRadius = 6371000;
   const toRadians = (value: number) => (value * Math.PI) / 180;
@@ -77,7 +85,7 @@ export default function OpenRideScreen() {
       if (!active || distancePreview == null) throw new Error("Calculate the travelled distance before saving.");
       const selectedReason = endReason === "Other" ? endReasonOther.trim() : endReason;
       if (!selectedReason) throw new Error("Select a reason for ending the Open ride.");
-      await flushOpenRideGps();
+      await flushOpenRideBestEffort();
       const location = endLocation ?? await currentRiderLocation();
       return client.riderOperations.openRideEnd({ rideId: active.id, endReason: selectedReason, ...location });
     },
@@ -98,7 +106,7 @@ export default function OpenRideScreen() {
   const previewDistance = async () => {
     if (!active) return;
     try {
-      await flushOpenRideGps();
+      await flushOpenRideBestEffort();
       const location = await currentRiderLocation();
       const preview = await client.riderOperations.openRidePreviewEnd({ rideId: active.id, ...location });
       setEndLocation(location);
@@ -149,7 +157,7 @@ export default function OpenRideScreen() {
     <View style={styles.heroControls}>
       {!active ? <Button title="Start Ride" loading={start.isPending} onPress={() => setStartPicker(true)} style={styles.heroButton} /> : null}
       {active ? <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
-      {active && distancePreview == null ? <Button title="End Ride" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
+      {active && distancePreview == null ? <Button title="End ride & calculate KM" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
       {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
     </View>
 
