@@ -9,13 +9,12 @@ import { Button } from "./button";
 import { Panel } from "./card";
 import { Body, Label, Mono, Small } from "./text";
 import { useAuth } from "../../lib/auth";
-import { deviceId } from "../../lib/session";
 import { humanise, plural } from "../../lib/format";
 import { setThemePreference, useThemePreference, type ThemePreference } from "../../lib/theme";
 import { updateSettings, useSettings } from "../../lib/settings";
 import { useOutbox } from "../../hooks/use-rider-run";
 import { drain } from "../../lib/outbox";
-import { Fonts, Space, Type } from "../../constants/theme";
+import { Space } from "../../constants/theme";
 import { useColors } from "../../hooks/use-colors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiMessage, client, orpc } from "../../lib/api";
@@ -113,15 +112,6 @@ export function SettingsScreen({ note }: { note?: string }) {
           <SyncRows />
         </Section>
       ) : null}
-
-      {/* ── This device ─────────────────────────────────────────── */}
-      <Section title="This device" icon="phone-portrait-outline">
-        <Row label="Device id" value={deviceId()} mono />
-        {user?.deviceId ? <Row label="Bound device" value={user.deviceId} mono /> : null}
-        <Small style={styles.deviceNote}>
-          Signing in on another phone moves your account to it and ends this session.
-        </Small>
-      </Section>
 
       {note ? (
         <Panel>
@@ -446,11 +436,6 @@ const styles = StyleSheet.create({
     borderRadius: Space.radius,
     borderWidth: 1,
     marginTop: Space.unit,
-  },
-  deviceNote: {
-    marginTop: 6,
-    fontFamily: Fonts.body,
-    fontSize: Type.small,
   },
   attendanceCard: { gap: 10, padding: 12, borderRadius: Space.radius, borderWidth: 1, borderColor: "rgba(16,185,129,0.72)", backgroundColor: "rgba(16,185,129,0.07)" },
   attendanceActions: { flexDirection: "row", gap: 8 },

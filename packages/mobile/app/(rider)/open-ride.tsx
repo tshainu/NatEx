@@ -59,10 +59,9 @@ export default function OpenRideScreen() {
 
   const current = useQuery(orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }));
   const active = current.data ?? null;
-  const statusLoaded = current.isSuccess;
   const availableRuns = useQuery({
     ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 50, riderId: user?.id, status: ["draft", "dispatched"] } }),
-    enabled: statusLoaded && !active && Boolean(user?.id),
+    enabled: !active && Boolean(user?.id),
     retry: false,
   });
 
@@ -75,7 +74,7 @@ export default function OpenRideScreen() {
       setLiveDistance(0);
       void startOpenRideTracking(ride.id).then((tracking) => {
         setError(tracking.enabled ? null : (tracking.message ?? "GPS background tracking is unavailable; route coverage may be incomplete."));
-      });
+      }).catch((cause) => setError(apiMessage(cause, "GPS background tracking could not be enabled; the Open ride was still started.")));
       void queryClient.invalidateQueries({ queryKey: orpc.riderOperations.key() });
     },
     onError: (cause) => setError(apiMessage(cause, "The Open ride could not be started.")),
@@ -129,19 +128,23 @@ export default function OpenRideScreen() {
     let subscription: Location.LocationSubscription | null = null;
     let previous: { latitude: number; longitude: number } | null = null;
     void (async () => {
-      const permission = await Location.getForegroundPermissionsAsync();
-      if (permission.status !== "granted" || stopped) return;
-      subscription = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 10 },
-        (location) => {
-          const point = { latitude: location.coords.latitude, longitude: location.coords.longitude };
-          if (previous) {
-            const delta = distanceBetween(previous, point);
-            if (delta > 0 && delta < 5000) setLiveDistance((value) => (value ?? active.distanceMeters ?? 0) + delta);
-          }
-          previous = point;
-        },
-      );
+      try {
+        const permission = await Location.getForegroundPermissionsAsync();
+        if (permission.status !== "granted" || stopped) return;
+        subscription = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 10 },
+          (location) => {
+            const point = { latitude: location.coords.latitude, longitude: location.coords.longitude };
+            if (previous) {
+              const delta = distanceBetween(previous, point);
+              if (delta > 0 && delta < 5000) setLiveDistance((value) => (value ?? active.distanceMeters ?? 0) + delta);
+            }
+            previous = point;
+          },
+        );
+      } catch (cause) {
+        if (!stopped) setError(apiMessage(cause, "Live GPS updates are unavailable; the Open ride can still be ended and saved."));
+      }
     })();
     return () => {
       stopped = true;
@@ -157,8 +160,8 @@ export default function OpenRideScreen() {
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
 
     <View style={styles.heroControls}>
-      {statusLoaded && !active ? <Button title="Start Ride" loading={start.isPending} onPress={() => setStartPicker(true)} style={styles.heroButton} /> : null}
-      {statusLoaded && active ? <Title color={colors.statusGood} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
+      {!active ? <Button title="Start Ride" loading={start.isPending} onPress={() => setStartPicker(true)} style={styles.heroButton} /> : null}
+      {active ? <Title color={colors.statusGood} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
       {active && distancePreview == null ? <Button title="End ride & calculate KM" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
       {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
     </View>
