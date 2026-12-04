@@ -56,7 +56,7 @@ export function Button({
   };
   const tone = palette[variant];
   const buttonTone = isBlocked
-    ? { bg: colors.secondary, fg: colors.mutedForeground, border: colors.border }
+    ? { bg: colors.secondary, fg: colors.foreground, border: colors.border }
     : tone;
 
   return (
@@ -76,21 +76,16 @@ export function Button({
             borderColor: buttonTone.border,
             // No transforms: a pressed state that moves the button under a
             // gloved thumb reads as a missed tap.
-            opacity: isBlocked ? 0.45 : pressed ? 0.85 : 1,
+            opacity: pressed ? 0.85 : 1,
           },
           style,
         ]}
       >
-        {loading ? (
-          <ActivityIndicator color={buttonTone.fg} />
-        ) : (
-          <>
-            {icon}
-            <Body color={buttonTone.fg} style={styles.title}>
-              {title}
-            </Body>
-          </>
-        )}
+        {loading ? <ActivityIndicator color={buttonTone.fg} /> : null}
+        {icon}
+        <Body color={buttonTone.fg} style={styles.title}>
+          {title}
+        </Body>
       </Pressable>
       {hint ? <Label style={styles.hint}>{hint}</Label> : null}
     </View>
@@ -105,6 +100,8 @@ const styles = StyleSheet.create({
     gap: Space.unit,
     borderWidth: 1,
     borderRadius: 16,
+    minWidth: 48,
+    minHeight: Space.minTouch,
   },
   primarySize: {
     height: Space.primaryButtonHeight,
@@ -129,7 +126,8 @@ const styles = StyleSheet.create({
     }),
   },
   title: {
-    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
     fontFamily: Fonts.bodyMedium,
     fontSize: Type.body,
     letterSpacing: 0.1,

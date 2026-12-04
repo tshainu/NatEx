@@ -162,11 +162,11 @@ const styles = StyleSheet.create({
   },
   contentWithFooter: {
     // Fallback before the pinned footer's first onLayout measurement.
-    paddingBottom: Space.primaryButtonHeight * 2 + Space.page * 3,
+    paddingBottom: Space.primaryButtonHeight + Space.page * 2,
   },
   footer: {
-    padding: Space.page,
-    paddingTop: Space.unit * 1.5,
+    paddingHorizontal: Space.page,
+    paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: Space.unit,
     ...Platform.select({
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
       },
     }),
   },
-  compactFooter: { padding: 6, paddingTop: 5 },
+  compactFooter: { paddingHorizontal: 6, paddingTop: 5, paddingBottom: 4 },
   floating: {
     position: "absolute",
     right: Space.page,

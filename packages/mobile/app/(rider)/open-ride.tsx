@@ -1,5 +1,6 @@
 import React from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { router } from "expo-router";
 import * as Location from "expo-location";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/natex/button";
@@ -8,6 +9,7 @@ import { Input } from "../../components/natex/input";
 import { Screen, ScreenHeader } from "../../components/natex/screen";
 import { Body, Label, Small, Title } from "../../components/natex/text";
 import { apiMessage, client, orpc } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { currentRiderLocation, flushOpenRideGps, startOpenRideTracking, stopOpenRideTracking } from "../../lib/rider-gps";
 import { useColors } from "../../hooks/use-colors";
 import { randomUUID } from "expo-crypto";
@@ -35,6 +37,7 @@ function distanceBetween(a: { latitude: number; longitude: number }, b: { latitu
 
 export default function OpenRideScreen() {
   const colors = useColors();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [endReason, setEndReason] = React.useState<(typeof END_REASONS)[number] | "">("");
   const [endReasonPicker, setEndReasonPicker] = React.useState(false);
@@ -44,9 +47,15 @@ export default function OpenRideScreen() {
   const [liveDistance, setLiveDistance] = React.useState<number | null>(null);
   const [previewRoute, setPreviewRoute] = React.useState<RoutePoint[]>([]);
   const [error, setError] = React.useState<string | null>(null);
+  const [startPicker, setStartPicker] = React.useState(false);
 
   const current = useQuery(orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }));
   const active = current.data;
+  const availableRuns = useQuery({
+    ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 50, riderId: user?.id, status: ["draft", "dispatched"] } }),
+    enabled: !active && Boolean(user?.id),
+    retry: false,
+  });
 
   const start = useMutation({
     mutationFn: async () => {
@@ -138,7 +147,7 @@ export default function OpenRideScreen() {
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
 
     <View style={styles.heroControls}>
-      {!active ? <Button title="Start Ride" loading={start.isPending} onPress={() => start.mutate()} style={styles.heroButton} /> : null}
+      {!active ? <Button title="Start Ride" loading={start.isPending} onPress={() => setStartPicker(true)} style={styles.heroButton} /> : null}
       {active ? <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
       {active && distancePreview == null ? <Button title="End Ride" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
       {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
@@ -175,12 +184,33 @@ export default function OpenRideScreen() {
         </View>
       </Pressable>
     </Modal>
+    <Modal visible={startPicker} transparent animationType="slide" onRequestClose={() => setStartPicker(false)}>
+      <Pressable style={styles.backdrop} onPress={() => setStartPicker(false)}>
+        <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+          <Title>Start trip</Title>
+          <Small>Select the work you are starting. Only dispatched runsheets can be started.</Small>
+          {availableRuns.data?.filter((run) => run.status === "dispatched").map((run) => (
+            <Pressable key={run.id} onPress={() => { setStartPicker(false); router.replace("/(rider)/deliveries"); }} style={[styles.tripOption, { borderColor: colors.primary }]}>
+              <View style={styles.flex}><Body>Runsheet · {run.runDate}</Body><Small>{run.plannedCount} parcels · {run.hubId}</Small></View>
+              <Body color={colors.primary}>Start</Body>
+            </Pressable>
+          ))}
+          {availableRuns.isError ? <Small color={colors.statusWarn}>{apiMessage(availableRuns.error, "Could not load your runsheets.")}</Small> : null}
+          <Pressable onPress={() => { setStartPicker(false); start.mutate(); }} style={[styles.tripOption, { borderColor: colors.primary }]}>
+            <View style={styles.flex}><Body>Open ride</Body><Small>Marketing, merchant visit, office use, or delivery without a runsheet</Small></View>
+            <Body color={colors.primary}>Start</Body>
+          </Pressable>
+          <Button title="Cancel" variant="ghost" onPress={() => setStartPicker(false)} />
+        </View>
+      </Pressable>
+    </Modal>
   </Screen>;
 }
 
 const styles = StyleSheet.create({
   heroControls: { alignItems: "center", gap: 14, paddingVertical: 8 },
   heroButton: { width: "82%" },
+  flex: { flex: 1 },
   heroKilometres: { fontSize: 36, lineHeight: 44, letterSpacing: 1.2, marginVertical: 8 },
   choices: { gap: 8, marginTop: 10, marginBottom: 12 },
   choice: { minHeight: 44, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14 },
@@ -188,4 +218,5 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,.55)", justifyContent: "flex-end" },
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
   reasonOption: { minHeight: 50, justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(128,128,128,.35)" },
+  tripOption: { minHeight: 62, borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 10, flexDirection: "row", alignItems: "center", gap: 10 },
 });
