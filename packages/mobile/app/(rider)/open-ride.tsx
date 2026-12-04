@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Linking, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/natex/button";
 import { Input } from "../../components/natex/input";
@@ -125,7 +125,7 @@ export default function OpenRideScreen() {
   return (
     <Screen>
       <ScreenHeader title="Open trip" subtitle="Track distance for a trip outside a runsheet" />
-      {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body></Panel> : null}
+      {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body><Button title="Open location settings" variant="secondary" onPress={() => void Linking.openSettings()} style={{ marginTop: 12 }} /></Panel> : null}
       {current.isError ? <Panel><Body>Could not load the trip status. Pull to refresh and try again.</Body></Panel> : null}
 
       <View style={styles.tripState}>

@@ -126,6 +126,7 @@ const styles = StyleSheet.create({
     }),
   },
   title: {
+    flex: 1,
     flexShrink: 1,
     minWidth: 0,
     fontFamily: Fonts.bodyMedium,

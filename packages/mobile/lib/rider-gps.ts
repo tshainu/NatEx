@@ -46,7 +46,7 @@ export async function startRiderGps(): Promise<{ enabled: boolean; message?: str
     if (background.status !== "granted") {
       return {
         enabled: false,
-        message: "Background GPS is not enabled. Allow NatEx to use location all the time in Settings, then start the trip again.",
+        message: "Android currently allows location only while using the app. Open Settings → Apps → NX Official → Permissions → Location, choose Allow all the time, keep Precise location on, then return and start the trip again.",
       };
     }
     await AsyncStorage.setItem(ACTIVE_KEY, "1");
@@ -54,7 +54,7 @@ export async function startRiderGps(): Promise<{ enabled: boolean; message?: str
     return { enabled: true };
   } catch {
     await AsyncStorage.removeItem(ACTIVE_KEY);
-    return { enabled: false, message: "Could not enable background GPS. Allow NatEx location access in Settings, then start the trip again." };
+    return { enabled: false, message: "Android background GPS could not start. Open Settings → Apps → NX Official → Permissions → Location, choose Allow all the time, keep Precise location on, then return and start the trip again." };
   }
 }
 
