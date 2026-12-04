@@ -119,6 +119,24 @@ export function useMerchantStatement() {
   return useQuery({ ...orpc.finance.statement.queryOptions({ input: {} }), refetchInterval: 60_000 });
 }
 
+export type MerchantReportInput = Omit<FinanceIn<"merchantCodReport">, "page" | "pageSize">;
+
+export function useMerchantCodReport(input: MerchantReportInput, page: number, pageSize: number) {
+  return useQuery({
+    ...orpc.finance.merchantCodReport.queryOptions({ input: { ...input, page, pageSize } }),
+    placeholderData: (previous) => previous,
+    refetchInterval: LIVE,
+  });
+}
+
+export function useMerchantPaymentReport(input: MerchantReportInput, page: number, pageSize: number) {
+  return useQuery({
+    ...orpc.finance.merchantPaymentReport.queryOptions({ input: { ...input, page, pageSize } }),
+    placeholderData: (previous) => previous,
+    refetchInterval: LIVE,
+  });
+}
+
 export function useMerchantAr() {
   return useQuery({ ...orpc.finance.merchantAr.queryOptions({ input: {} }), refetchInterval: 60_000 });
 }

@@ -79,6 +79,7 @@ import MerchantBook from "./pages/merchant/book";
 import MerchantPickups from "./pages/merchant/pickups";
 import MerchantTracking from "./pages/merchant/tracking";
 import MerchantNdr from "./pages/merchant/ndr";
+import MerchantFinance from "./pages/merchant/finance";
 import FieldHome from "./pages/field/index";
 
 /**
@@ -152,6 +153,9 @@ function MerchantHostRoutes() {
       </MerchantHostPortal>
       <MerchantHostPortal path="/merchant/ndr">
         <MerchantNdr />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/finance">
+        <MerchantFinance />
       </MerchantHostPortal>
       <MerchantHostPortal path="/merchant/disputes">
         <MerchantDisputes />
@@ -450,6 +454,9 @@ function Routes() {
       </Portal>
       <Portal path="/merchant/ndr">
         <MerchantNdr />
+      </Portal>
+      <Portal path="/merchant/finance">
+        <MerchantFinance />
       </Portal>
       <Portal path="/merchant/disputes">
         <MerchantDisputes />

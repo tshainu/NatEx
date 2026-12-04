@@ -2,6 +2,7 @@ import { z } from "zod";
 import { deskProc, financeProc, moneyReadProc, mutate } from "../middleware/pipeline";
 import * as settlement from "../modules/cod/settlement";
 import * as invoicing from "../modules/cod/invoicing";
+import * as merchantReports from "../modules/cod/merchant-reports";
 import * as holds from "../modules/cod/holds";
 import { errors } from "../shared/errors";
 import type { Principal } from "../shared/auth";
@@ -79,6 +80,7 @@ const reason = z.string().min(3).max(500);
 /** ISO day. The services take `asOf` and derive the period themselves, so the
  *  route never has to accept a hand-built SettlementPeriod. */
 const asOf = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+const reportDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const deduction = z.object({
   type: z.enum(settlement.MANUAL_DEDUCTION_TYPES),
@@ -390,6 +392,34 @@ export const statement = moneyReadProc
     settlement.merchantStatement(requireMerchant(context.principal, input.merchantId), {
       merchantView: merchantView(context.principal),
     }),
+  );
+
+/** Delivered parcel COD detail, pinned to the signed-in merchant. */
+export const merchantCodReport = moneyReadProc
+  .input(
+    z.object({
+      from: reportDate,
+      to: reportDate,
+      page: z.number().int().min(1).default(1),
+      pageSize: z.number().int().min(1).max(200).default(25),
+    }).refine((input) => input.from <= input.to, { message: "The start date must be on or before the end date." }),
+  )
+  .handler(({ input, context }) =>
+    merchantReports.codReport({ ...input, merchantId: requireMerchant(context.principal) }),
+  );
+
+/** Delivered parcel collection split: COD, delivery charge, collector and signed net payable. */
+export const merchantPaymentReport = moneyReadProc
+  .input(
+    z.object({
+      from: reportDate,
+      to: reportDate,
+      page: z.number().int().min(1).default(1),
+      pageSize: z.number().int().min(1).max(200).default(25),
+    }).refine((input) => input.from <= input.to, { message: "The start date must be on or before the end date." }),
+  )
+  .handler(({ input, context }) =>
+    merchantReports.paymentReport({ ...input, merchantId: requireMerchant(context.principal) }),
   );
 
 // ─────────────────────────────────────────────────────── settlement holds
@@ -709,6 +739,8 @@ export const finance = {
   recordPayout,
   exportPayoutCsv,
   statement,
+  merchantCodReport,
+  merchantPaymentReport,
   listHolds,
   holdPage,
   holdState,

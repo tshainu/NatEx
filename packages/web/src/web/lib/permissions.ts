@@ -212,6 +212,7 @@ const MERCHANT: PortalConfig = {
     { label: "Shipments", to: "/merchant/parcels" },
     { label: "Tracking", to: "/merchant/tracking" },
     { label: "NDR & returns", to: "/merchant/ndr" },
+    { label: "COD & payments", to: "/merchant/finance" },
     { label: "Statement", to: "/merchant/statement" },
     { label: "Disputes & claims", to: "/merchant/disputes" },
     { label: "Account", to: "/merchant/account" },
