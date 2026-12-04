@@ -138,10 +138,10 @@ const EXPECTED_TERMINAL: ParcelStatus[] = [
 /** Who may command a move INTO each status. */
 const EXPECTED_ROLES: Record<ParcelStatus, Role[]> = {
   Booked: ["merchant", "ops", "transport", "admin", "gom"],
-  PickedUp: ["rider", "ops", "admin"],
+  PickedUp: ["rider", "ops", "admin", "gom"],
   AtOriginHub: ["rider", "transport", "ops", "admin", "gom"],
-  Bagged: ["transport", "ops", "admin"],
-  InTransit: ["transport", "ops", "admin"],
+  Bagged: ["transport", "ops", "admin", "gom"],
+  InTransit: ["transport", "ops", "admin", "gom"],
   AtDestHub: ["transport", "ops", "admin"],
   OutForDelivery: ["transport", "ops", "admin", "gom"],
   Delivered: ["rider", "ops", "admin"],

@@ -129,10 +129,18 @@ export function apiMessage(error: unknown, fallback = "Something went wrong."): 
   if (!error || typeof error !== "object") return fallback;
   const err = error as {
     message?: string;
-    data?: { detail?: string; title?: string; currentStatus?: string };
+    data?: { detail?: string; title?: string; currentStatus?: string; issues?: unknown };
   };
   const detail = err.data?.detail ?? err.data?.title;
   if (detail) return detail;
+  if (Array.isArray(err.data?.issues)) {
+    const first = err.data.issues[0];
+    if (first && typeof first === "object") {
+      const issue = first as { path?: unknown; message?: unknown };
+      const path = Array.isArray(issue.path) ? issue.path.filter((part) => typeof part === "string" || typeof part === "number").join(".") : "";
+      if (typeof issue.message === "string" && issue.message) return path ? `${path}: ${issue.message}` : issue.message;
+    }
+  }
   if (err.message && err.message !== "Internal server error") return err.message;
   return fallback;
 }

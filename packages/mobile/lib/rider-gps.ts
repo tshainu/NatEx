@@ -43,13 +43,18 @@ export async function startRiderGps(): Promise<{ enabled: boolean; message?: str
     const foreground = await Location.requestForegroundPermissionsAsync();
     if (foreground.status !== "granted") return { enabled: false, message: "Enable GPS permission to record your route." };
     const background = await Location.requestBackgroundPermissionsAsync();
-    if (background.status !== "granted") return { enabled: false, message: "Allow background GPS so your route continues while the app is not open." };
+    if (background.status !== "granted") {
+      return {
+        enabled: false,
+        message: "Background GPS is not enabled. Allow NatEx to use location all the time in Settings, then start the trip again.",
+      };
+    }
     await AsyncStorage.setItem(ACTIVE_KEY, "1");
     await Location.startLocationUpdatesAsync(TASK, { accuracy: Location.Accuracy.Balanced, timeInterval: 30000, distanceInterval: 50, showsBackgroundLocationIndicator: true, foregroundService: { notificationTitle: "NatEx route tracking", notificationBody: "Your rider route is being recorded while clocked in." } });
     return { enabled: true };
   } catch {
     await AsyncStorage.removeItem(ACTIVE_KEY);
-    return { enabled: false, message: "Background GPS could not be enabled on this device. The ride can still be ended and saved with foreground GPS." };
+    return { enabled: false, message: "Could not enable background GPS. Allow NatEx location access in Settings, then start the trip again." };
   }
 }
 

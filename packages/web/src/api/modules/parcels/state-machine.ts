@@ -111,10 +111,13 @@ export const TRANSITION_ROLES: Readonly<Record<ParcelStatus, readonly Role[]>> =
   // Operations Manager may create the parcel at their assigned hub; the
   // service still enforces merchant district and branch scoping.
   Booked: ["merchant", "ops", "transport", "admin", "gom"],
-  PickedUp: ["rider", "ops", "admin"],
+  // Counter intake is a hub-custody action. GOM is the hub-manager role and
+  // must be able to finish the Booked → PickedUp step for walk-in bookings.
+  PickedUp: ["rider", "ops", "admin", "gom"],
   AtOriginHub: ["rider", "transport", "ops", "admin", "gom"],
-  Bagged: ["transport", "ops", "admin"],
-  InTransit: ["transport", "ops", "admin"],
+  // GOM may perform hub-manager custody actions for local hub operations.
+  Bagged: ["transport", "ops", "admin", "gom"],
+  InTransit: ["transport", "ops", "admin", "gom"],
   AtDestHub: ["transport", "ops", "admin"],
   OutForDelivery: ["ops", "transport", "admin", "gom"],
   Delivered: ["rider", "ops", "admin"],

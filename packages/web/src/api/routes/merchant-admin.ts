@@ -134,7 +134,9 @@ export const onboard = adminProc
         .object({
           name: z.string().trim().min(2).max(120),
           phone: z.string().min(9).max(20),
-          username: z.string().trim().regex(/^[a-z0-9._-]{2,60}$/i, "Username must use 2–60 letters, numbers, dots, underscores, or hyphens.").optional(),
+          // Keep this aligned with Administration → Merchant users. Existing
+          // merchant usernames may contain characters beyond the newer UI hint.
+          username: z.string().trim().min(2).max(60).optional(),
           password: z.string().min(8).max(200).optional(),
         })
         .refine((portal) => Boolean(portal.username) === Boolean(portal.password), {

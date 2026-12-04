@@ -5,8 +5,7 @@ import { RoleGate } from "../../components/natex/role-gate";
 import { AnimatedWaveTabBar } from "../../components/natex/animated-wave-tab-bar";
 import { useColors } from "../../hooks/use-colors";
 import { useOutboxDriver, useReasonCodes, useRiderRun } from "../../hooks/use-rider-run";
-import { Alert } from "react-native";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { orpc } from "../../lib/api";
 import { attachOpenRideTracking, flushOpenRideGps, flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
@@ -38,24 +37,17 @@ function GpsDriver() {
   // repeatedly during the same day.
   const clockedIn = Boolean(status.data?.openSession);
   const trackingRequired = clockedIn || Boolean(openRide.data);
-  const warned = useRef(false);
   useEffect(() => {
     if (!trackingRequired) {
       void (async () => { await flushRiderGps(status.data?.workDate); await flushOpenRideGps().catch(() => undefined); await stopRiderGps(); })();
-      warned.current = false;
       return;
     }
     if (openRide.data?.id) void attachOpenRideTracking(openRide.data.id);
-    void startRiderGps().then((result) => {
-      // An Open Ride can still be ended and saved with foreground GPS when a
-      // device refuses background permission. Only a clocked-in shift treats
-      // background GPS as a required shift warning; Open Ride reports its own
-      // non-blocking status on the ride screen.
-      if (!result.enabled && clockedIn && !warned.current) {
-        warned.current = true;
-        Alert.alert("GPS is required for your shift", result.message ?? "Switch on GPS permission so NatEx can record your route while you are clocked in.");
-      }
-    });
+    // Do not interrupt the rider with a modal alert from the global layout.
+    // Open Trip reports its own non-blocking GPS status, and the rider can
+    // still capture foreground start/end locations when background access is
+    // unavailable.
+    void startRiderGps();
     const timer = setInterval(() => { void flushRiderGps(status.data?.workDate); void flushOpenRideGps().catch(() => undefined); }, 30_000);
     return () => clearInterval(timer);
   }, [clockedIn, trackingRequired, status.data?.workDate]);

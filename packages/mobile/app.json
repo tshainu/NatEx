@@ -38,6 +38,12 @@
       "expo-router",
       "expo-secure-store",
       "expo-font",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "NatEx uses your location to record rider trips and route distance, including while the app is in the background."
+        }
+      ],
       "react-native-maps",
       [
         "expo-image-picker",
