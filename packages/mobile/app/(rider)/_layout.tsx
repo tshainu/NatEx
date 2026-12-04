@@ -47,7 +47,11 @@ function GpsDriver() {
     }
     if (openRide.data?.id) void attachOpenRideTracking(openRide.data.id);
     void startRiderGps().then((result) => {
-      if (!result.enabled && !warned.current) {
+      // An Open Ride can still be ended and saved with foreground GPS when a
+      // device refuses background permission. Only a clocked-in shift treats
+      // background GPS as a required shift warning; Open Ride reports its own
+      // non-blocking status on the ride screen.
+      if (!result.enabled && clockedIn && !warned.current) {
         warned.current = true;
         Alert.alert("GPS is required for your shift", result.message ?? "Switch on GPS permission so NatEx can record your route while you are clocked in.");
       }
