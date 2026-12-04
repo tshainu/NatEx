@@ -542,9 +542,20 @@ export async function listParcels(input: ListParcelsInput, scope: Principal) {
   const destinationResolutions = await routingService.destinationLocationsFromAddresses(
     rows.map((row) => row.destAddress),
   );
+  const merchantNames = new Map<string, string>();
+  await Promise.all(
+    [...new Set(rows.map((row) => row.merchantId).filter((id): id is string => Boolean(id)))].map(async (merchantId) => {
+      const merchant = await getMerchant(merchantId);
+      if (merchant?.name) merchantNames.set(merchantId, merchant.name);
+    }),
+  );
 
   return {
-    rows: rows.map((row, index) => ({ ...row, ...destinationResolutions[index]! })),
+    rows: rows.map((row, index) => ({
+      ...row,
+      merchantName: row.merchantId ? merchantNames.get(row.merchantId) ?? null : null,
+      ...destinationResolutions[index]!,
+    })),
     total: total?.value ?? 0,
     page: Math.max(input.page, 1),
     pageSize,

@@ -19,6 +19,7 @@ interface Row {
   awb: string;
   status: string;
   merchantId: string;
+  merchantName: string | null;
   consigneeName: string;
   consigneePhone: string;
   destAddress: string;
@@ -101,7 +102,7 @@ export default function OpsParcels() {
       key: "merchant",
       header: "Merchant",
       width: "w-[180px]",
-      cell: (r) => <span className="truncate">{merchantName(r.merchantId)}</span>,
+      cell: (r) => <span className="truncate">{r.merchantName ?? merchantName(r.merchantId)}</span>,
     },
     {
       key: "consignee",
