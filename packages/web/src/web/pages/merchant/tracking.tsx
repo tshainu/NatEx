@@ -6,8 +6,10 @@ import { since } from "@/lib/format";
 import { Page, Card, ErrorNote } from "@/components/natex/page";
 import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
 import { ParcelDrawer } from "@/components/natex/parcel-drawer";
+import { Timeline } from "@/components/natex/timeline";
 import { StatusPill } from "@/components/natex/status-pill";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 
 /**
@@ -38,6 +40,7 @@ export default function MerchantTracking() {
   const [awb, setAwb] = React.useState("");
   const [lookup, setLookup] = React.useState<string | null>(null);
   const [openAwb, setOpenAwb] = React.useState<string | null>(null);
+  const [trackAwb, setTrackAwb] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState<string | null>(null);
   const [page, setPage] = React.useState(1);
 
@@ -50,6 +53,11 @@ export default function MerchantTracking() {
     ...orpc.parcels.list.queryOptions({ input: { page, pageSize: 25, status: MOVING } }),
     placeholderData: (prev) => prev,
     refetchInterval: 30_000,
+  });
+  const trackDetail = useQuery({
+    ...orpc.parcels.get.queryOptions({ input: { awbOrId: trackAwb ?? "" } }),
+    enabled: Boolean(trackAwb),
+    retry: false,
   });
 
   const publicUrl = (a: string) => `${window.location.origin}/track/${a}`;
@@ -77,7 +85,7 @@ export default function MerchantTracking() {
     },
     {
       key: "link",
-      header: <span className="sr-only">Tracking link</span>,
+      header: "Track",
       align: "right",
       width: "w-[130px]",
       cell: (r) => (
@@ -86,12 +94,11 @@ export default function MerchantTracking() {
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
-            void copy(r.awb);
+            setTrackAwb(r.awb);
           }}
-          aria-label={`Copy tracking link for ${r.awb}`}
+          aria-label={`Track ${r.awb}`}
         >
-          <Copy aria-hidden />
-          {copied === r.awb ? "Copied" : "Link"}
+          Track
         </Button>
       ),
     },
@@ -170,6 +177,31 @@ export default function MerchantTracking() {
         className="min-h-0 flex-1"
       />
       <ParcelDrawer awb={openAwb} onOpenChange={(o) => !o && setOpenAwb(null)} />
+      <Dialog
+        open={Boolean(trackAwb)}
+        onOpenChange={(open) => {
+          if (!open) setTrackAwb(null);
+        }}
+        title={<span className="font-mono">{trackAwb ?? "Tracking"}</span>}
+        description="Custody timeline for this parcel."
+        className="w-[620px] max-w-[94vw]"
+      >
+        {trackDetail.isLoading ? (
+          <div className="space-y-3" aria-label="Loading timeline">
+            {Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-4 rounded bg-muted-foreground/15" />)}
+          </div>
+        ) : trackDetail.error ? (
+          <ErrorNote>{apiMessage(trackDetail.error, "This parcel timeline could not be loaded.")}</ErrorNote>
+        ) : trackDetail.data ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 rounded-md border px-3 py-2">
+              <StatusPill status={trackDetail.data.parcel.status} />
+              <span className="text-[13px] text-muted-foreground">{trackDetail.data.parcel.consigneeName}</span>
+            </div>
+            <Timeline events={trackDetail.data.timeline} />
+          </div>
+        ) : null}
+      </Dialog>
     </Page>
   );
 }

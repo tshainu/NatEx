@@ -17,6 +17,7 @@ export function MetricTile({
   onClick,
   active = false,
   className,
+  outlineColour,
 }: {
   label: string;
   value: React.ReactNode;
@@ -26,14 +27,16 @@ export function MetricTile({
   onClick?: () => void;
   active?: boolean;
   className?: string;
+  outlineColour?: string;
 }) {
   const Tag = onClick ? "button" : "div";
   return (
     <Tag
       type={onClick ? "button" : undefined}
       onClick={onClick}
+      style={outlineColour ? { borderColor: outlineColour } : undefined}
       className={cn(
-        "relative w-full overflow-hidden rounded-lg border bg-card px-4 py-3 text-left transition-colors duration-120",
+        "relative w-full overflow-hidden rounded-lg border-2 bg-card px-4 py-3 text-left transition-colors duration-120",
         active ? "border-brand/60 bg-brand/8" : "border-border",
         onClick && "hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand/40",
         className,

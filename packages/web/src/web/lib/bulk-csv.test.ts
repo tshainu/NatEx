@@ -19,8 +19,10 @@ function row({
   height = "",
   cod = "2450.50",
   declared = "3000",
+  additional = "0",
+  additionalReason = "",
 }: Record<string, string> = {}) {
-  return [ref, awb, name, phone, line1, line2, district, province, legacyAddress, weight, length, width, height, cod, declared]
+  return [ref, awb, name, phone, line1, line2, district, province, legacyAddress, weight, length, width, height, cod, declared, additional, additionalReason]
     .map((value) => /[,\n"]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value).join(",");
 }
 
@@ -62,6 +64,8 @@ describe("prepareBulkCsv", () => {
       heightCm: null,
       codAmountCents: 245050,
       declaredValueCents: 300000,
+      additionalAmountCents: 0,
+      additionalAmountReason: null,
     });
   });
 
@@ -76,6 +80,15 @@ describe("prepareBulkCsv", () => {
     const f = prepareBulkCsv(`awb,consignee_name,consignee_phone,delivery_address,weight_kg\nNX1234567890,Kamal,0771234567,12 Hill St Kandy,1`);
     expect(f.fileErrors).toEqual([]);
     expect(f.rows[0]!.payload).toMatchObject({ awb: "NX1234567890" });
+  });
+
+  test("maps additional charge and requires its reason", () => {
+    const accepted = prepareBulkCsv(`${HEADER}\n${row({ additional: "125.50", additionalReason: "Fragile handling" })}`);
+    expect(accepted.rows[0]!.payload).toMatchObject({ additionalAmountCents: 12550, additionalAmountReason: "Fragile handling" });
+
+    const rejected = prepareBulkCsv(`${HEADER}\n${row({ additional: "125.50" })}`);
+    expect(rejected.rows[0]!.payload).toBeNull();
+    expect(rejected.rows[0]!.errors.map((e) => e.field)).toContain("additional_charge_reason");
   });
 
   test("requires tracking number and at least one address representation in the header", () => {

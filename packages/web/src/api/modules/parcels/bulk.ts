@@ -68,7 +68,16 @@ export const bulkRowSchema = z.object({
   heightCm: optionalCm,
   codAmountCents: intCents("COD").default(0),
   declaredValueCents: intCents("Declared value").default(0),
+  additionalAmountCents: intCents("Additional charge").default(0),
+  additionalAmountReason: z.string().trim().max(500).nullish(),
   destZoneId: z.string().max(64).nullish(),
+}).superRefine((row, ctx) => {
+  if (row.additionalAmountCents > 0 && (row.additionalAmountReason?.length ?? 0) < 3) {
+    ctx.addIssue({ code: "custom", path: ["additionalAmountReason"], message: "A reason is required for an additional charge." });
+  }
+  if (row.additionalAmountCents === 0 && row.additionalAmountReason) {
+    ctx.addIssue({ code: "custom", path: ["additionalAmountReason"], message: "Enter a positive additional charge first." });
+  }
 });
 export type BulkRow = z.infer<typeof bulkRowSchema>;
 
@@ -221,6 +230,8 @@ export async function bulkCreateParcels(
             heightCm: r.heightCm ?? null,
             declaredValueCents: r.declaredValueCents,
             codAmountCents: r.codAmountCents,
+            additionalAmountCents: r.additionalAmountCents,
+            additionalAmountReason: r.additionalAmountReason ?? null,
             originAddress: owner!.address,
             originLat: owner!.lat,
             originLng: owner!.lng,

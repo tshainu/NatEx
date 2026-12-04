@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { AddressFields } from "@/components/natex/address-fields";
 import { MerchantAddressLabel } from "@/components/natex/merchant-address-label";
-import { MerchantLabelOcrCard } from "@/components/natex/merchant-label-ocr-card";
 import { EMPTY_ADDRESS, formatAddress, isCompleteAddress, type AddressParts } from "@/lib/address";
 import { useInvalidateParcels, useMerchantProfile, bulkChunk } from "@/queries/merchant";
 import { BulkUpload } from "./book-csv";
@@ -87,6 +86,8 @@ interface Form {
   heightCm: string;
   cod: string;
   declared: string;
+  additional: string;
+  additionalReason: string;
 }
 const EMPTY: Form = {
   orderRef: "",
@@ -100,6 +101,8 @@ const EMPTY: Form = {
   heightCm: "",
   cod: "",
   declared: "",
+  additional: "",
+  additionalReason: "",
 };
 
 const HEADER_TO_FORM: Record<string, keyof Form> = {
@@ -115,6 +118,8 @@ const HEADER_TO_FORM: Record<string, keyof Form> = {
   height_cm: "heightCm",
   cod_rs: "cod",
   declared_value_rs: "declared",
+  additional_charge_rs: "additional",
+  additional_charge_reason: "additionalReason",
 };
 
 function SingleBooking({
@@ -179,6 +184,11 @@ function SingleBooking({
     if ("error" in weight) local.weightKg = weight.error;
     if ("error" in cod) local.cod = cod.error;
     if ("error" in declared) local.declared = declared.error;
+    const additional = rupeesToCents(form.additional);
+    if ("error" in additional) local.additional = additional.error;
+    else if (additional.cents > 0 && form.additionalReason.trim().length < 3) {
+      local.additionalReason = "Add a reason when an additional charge is entered.";
+    }
     const dimensions: Record<"lengthCm" | "widthCm" | "heightCm", number | null> = {
       lengthCm: null,
       widthCm: null,
@@ -245,6 +255,8 @@ function SingleBooking({
               heightCm: form.heightCm.trim() ? Number(form.heightCm) : null,
               codAmountCents: (cod as { cents: number }).cents,
               declaredValueCents: (declared as { cents: number }).cents,
+              additionalAmountCents: (additional as { cents: number }).cents,
+              additionalAmountReason: form.additionalReason.trim() || null,
             },
           ],
         },
@@ -322,30 +334,6 @@ function SingleBooking({
         </Card>
       ) : null}
 
-      <MerchantLabelOcrCard
-        registeredFromAddress={sender?.address ?? ""}
-        onApply={(values) => {
-          keyRef.current = null;
-          setForm((current) => {
-            const scannedAddress = values.destAddress;
-            return {
-              ...current,
-              awb: current.awb.trim() ? current.awb : values.awb ?? current.awb,
-              consigneeName: current.consigneeName.trim() ? current.consigneeName : values.consigneeName ?? current.consigneeName,
-              consigneePhone: current.consigneePhone.trim() ? current.consigneePhone : values.consigneePhone ?? current.consigneePhone,
-              destAddress: {
-                line1: current.destAddress.line1.trim() ? current.destAddress.line1 : scannedAddress?.line1 ?? current.destAddress.line1,
-                line2: current.destAddress.line2.trim() ? current.destAddress.line2 : scannedAddress?.line2 ?? current.destAddress.line2,
-                district: current.destAddress.district || scannedAddress?.district || "",
-                province: current.destAddress.province || scannedAddress?.province || "",
-              },
-            };
-          });
-          setFieldErrors((current) => ({ ...current, awb: undefined, consigneeName: undefined, consigneePhone: undefined, destAddress: undefined }));
-          setError(null);
-        }}
-      />
-
       <form
         className="grid gap-5 lg:grid-cols-2"
         onSubmit={(e) => {
@@ -353,15 +341,17 @@ function SingleBooking({
           void submit();
         }}
       >
-        <Card title="Consignee">
+        <Card title="Consignee" className="border-2 border-brand/35">
           <div className="space-y-4">
-            <Field
-              label="Tracking number (preprinted sticker)"
-              hint={awbCheck.data?.reason ?? (awbCheck.isFetching ? "Checking allocated sticker…" : "Type the tracking number printed on the sticker allocated to your merchant account.")}
-              error={fieldErrors.awb ?? (awbCheck.data && !awbCheck.data.valid ? awbCheck.data.reason : null)}
-            >
-              <Input value={form.awb} onChange={set("awb")} placeholder="NX1234567890" autoCapitalize="characters" className="font-mono" required />
-            </Field>
+            <div className="rounded-md border-2 border-brand/45 p-3">
+              <Field
+                label="Tracking number (preprinted sticker)"
+                hint={awbCheck.data?.reason ?? (awbCheck.isFetching ? "Checking allocated sticker…" : "Type the tracking number printed on the sticker allocated to your merchant account.")}
+                error={fieldErrors.awb ?? (awbCheck.data && !awbCheck.data.valid ? awbCheck.data.reason : null)}
+              >
+                <Input value={form.awb} onChange={set("awb")} placeholder="NX1234567890" autoCapitalize="characters" className="font-mono" required />
+              </Field>
+            </div>
             <Field label="Consignee name" error={fieldErrors.consigneeName}>
               <Input value={form.consigneeName} onChange={set("consigneeName")} required autoComplete="off" />
             </Field>
@@ -382,10 +372,11 @@ function SingleBooking({
         </Card>
 
         <div className="space-y-5">
-          <Card title="Parcel">
+          <Card title="Parcel" className="border-2 border-status-good/40">
             <div className="space-y-4">
+              <p className="whitespace-nowrap text-[12px] text-muted-foreground">Maximum chargeable weight: {kilogramsLabel(maxWeightGrams)} kg (greater of actual or volumetric weight).</p>
               <div className="grid grid-cols-4 gap-3">
-                <Field label="Weight (kg)" hint={`Maximum chargeable weight: ${kilogramsLabel(maxWeightGrams)} kg (greater of actual or volumetric weight).`} error={fieldErrors.weightKg}>
+                <Field label="Weight (kg)" error={fieldErrors.weightKg}>
                   <Input value={form.weightKg} onChange={set("weightKg")} inputMode="decimal" className="font-mono" required />
                 </Field>
                 <Field label="L (cm)" error={fieldErrors.lengthCm}>
@@ -420,6 +411,12 @@ function SingleBooking({
                 </Field>
                 <Field label="Declared value (Rs.)" error={fieldErrors.declared}>
                   <Input value={form.declared} onChange={set("declared")} inputMode="decimal" className="font-mono" />
+                </Field>
+                <Field label="Additional charge (Rs.)" error={fieldErrors.additional}>
+                  <Input value={form.additional} onChange={set("additional")} inputMode="decimal" className="font-mono" />
+                </Field>
+                <Field label="Additional charge reason" error={fieldErrors.additionalReason}>
+                  <Input value={form.additionalReason} onChange={set("additionalReason")} placeholder="Optional handling reason" />
                 </Field>
               </div>
             </div>

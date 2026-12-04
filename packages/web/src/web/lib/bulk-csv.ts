@@ -32,6 +32,8 @@ export const TEMPLATE_COLUMNS: TemplateColumn[] = [
   { key: "heightCm", header: "height_cm", required: false, example: "", aliases: ["height"] },
   { key: "codRs", header: "cod_rs", required: false, example: "2450.00", aliases: ["cod", "cod_amount", "collect"] },
   { key: "declaredRs", header: "declared_value_rs", required: false, example: "2450.00", aliases: ["declared", "declared_value", "value"] },
+  { key: "additionalRs", header: "additional_charge_rs", required: false, example: "0.00", aliases: ["additional_charge", "additional_amount", "extra_charge"] },
+  { key: "additionalReason", header: "additional_charge_reason", required: false, example: "", aliases: ["additional_reason", "extra_charge_reason"] },
 ];
 
 export const TEMPLATE_HEADER = TEMPLATE_COLUMNS.map((c) => c.header);
@@ -141,6 +143,11 @@ export function prepareBulkCsv(text: string): PreparedFile {
     if ("error" in cod) errors.push({ field: "cod_rs", message: cod.error });
     const declared = rupeesToCents(get("declaredRs"));
     if ("error" in declared) errors.push({ field: "declared_value_rs", message: declared.error });
+    const additional = rupeesToCents(get("additionalRs"));
+    if ("error" in additional) errors.push({ field: "additional_charge_rs", message: additional.error });
+    else if (additional.cents > 0 && get("additionalReason").length < 3) {
+      errors.push({ field: "additional_charge_reason", message: "A reason is required when an additional charge is entered." });
+    }
     const lengthCm = intCm(get("lengthCm"), "length_cm", errors);
     const widthCm = intCm(get("widthCm"), "width_cm", errors);
     const heightCm = intCm(get("heightCm"), "height_cm", errors);
@@ -164,6 +171,8 @@ export function prepareBulkCsv(text: string): PreparedFile {
       heightCm,
       codAmountCents: (cod as { cents: number }).cents,
       declaredValueCents: (declared as { cents: number }).cents,
+      additionalAmountCents: (additional as { cents: number }).cents,
+      additionalAmountReason: get("additionalReason") || null,
     } : null;
     return { line, source, payload, errors };
   });
@@ -192,4 +201,6 @@ export const FIELD_TO_HEADER: Record<string, string> = {
   heightCm: "height_cm",
   codAmountCents: "cod_rs",
   declaredValueCents: "declared_value_rs",
+  additionalAmountCents: "additional_charge_rs",
+  additionalAmountReason: "additional_charge_reason",
 };
