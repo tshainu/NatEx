@@ -1,9 +1,9 @@
 {
   "expo": {
     "name": "NX Official",
-    "slug": "natex",
-    "owner": "venueeps-team",
-  "version": "1.0.9",
+    "slug": "nxt",
+    "owner": "shainoo",
+    "version": "1.0.9",
     "scheme": "runable-natex-pshh6q6",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -22,7 +22,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "a06943e8-0f32-4201-8c72-deca88d7b2e8"
+        "projectId": "9e45406f-5cb6-4207-948e-af96d48611a1"
       },
       "apiUrl": "https://204-13-236-153.sslip.io/",
       "applicationId": "natex-pshh6q6",
