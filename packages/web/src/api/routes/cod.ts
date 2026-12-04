@@ -6,6 +6,7 @@ import * as identityService from "../modules/identity/service";
 import * as alerts from "../modules/cod/alerts";
 import { COD_ENTRY_TYPES } from "../modules/cod/accounts";
 import * as config from "../modules/cod/config";
+import * as freightLedger from "../modules/freight/ledger";
 import { errors } from "../shared/errors";
 
 /**
@@ -149,7 +150,16 @@ export const riderCash = riderCashReadProc
   .handler(async ({ input, context }) => {
     assertRiderSelf(context.principal, input.riderId, "A rider can only read their own cash liability.");
     const branchIds = context.principal.role === "ops" ? await opsCodBranchScope(context.principal) : undefined;
-    return service.riderCashLiability(input.riderId, branchIds);
+    const [cod, freight] = await Promise.all([
+      service.riderCashLiability(input.riderId, branchIds),
+      freightLedger.riderFreightLiability(input.riderId, branchIds),
+    ]);
+    return {
+      ...cod,
+      deliveryChargeLiabilityCents: freight.deliveryChargeCents,
+      additionalChargeLiabilityCents: freight.additionalChargeCents,
+      totalLiabilityCents: cod.liabilityCents + freight.totalCents,
+    };
   });
 
 /**

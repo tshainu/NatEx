@@ -106,6 +106,9 @@ export async function currentRiderLocation(): Promise<{ latitude: number; longit
   if (Platform.OS === "web") throw new Error("GPS tracking is available on the mobile device.");
   const permission = await Location.requestForegroundPermissionsAsync();
   if (permission.status !== "granted") throw new Error("Enable GPS permission to start or end an Open ride.");
-  const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+  // A recent cached fix makes Start/End responsive. The background task and
+  // the server still reconcile the route from subsequent points.
+  const cached = await Location.getLastKnownPositionAsync({ maxAge: 120_000, requiredAccuracy: 500 });
+  const location = cached ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
   return { latitude: location.coords.latitude, longitude: location.coords.longitude };
 }

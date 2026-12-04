@@ -60,7 +60,11 @@ export function Button({
     : tone;
 
   return (
-    <View>
+    <View style={[styles.wrapper, variant === "primary" ? styles.primaryWrapper : null, style && {
+      flex: style.flex,
+      alignSelf: style.alignSelf,
+      width: style.width,
+    }]}>
       <Pressable
         {...rest}
         disabled={isBlocked}
@@ -83,7 +87,7 @@ export function Button({
       >
         {loading ? <ActivityIndicator color={buttonTone.fg} /> : null}
         {icon}
-        <Body color={buttonTone.fg} style={styles.title}>
+        <Body color={buttonTone.fg} numberOfLines={1} style={styles.title}>
           {title}
         </Body>
       </Pressable>
@@ -93,6 +97,8 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
+  wrapper: { alignSelf: "stretch" },
+  primaryWrapper: { width: "100%" },
   base: {
     flexDirection: "row",
     alignItems: "center",
@@ -126,9 +132,7 @@ const styles = StyleSheet.create({
     }),
   },
   title: {
-    flex: 1,
-    flexShrink: 1,
-    minWidth: 0,
+    flexShrink: 0,
     fontFamily: Fonts.bodyMedium,
     fontSize: Type.body,
     letterSpacing: 0.1,

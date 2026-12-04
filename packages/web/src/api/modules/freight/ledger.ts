@@ -54,6 +54,29 @@ function netPaid(entries: readonly FreightEntryRow[]): number {
   return entries.reduce((total, entry) => total + entry.amountCents, 0);
 }
 
+/** Recipient freight collected by a rider, including additional charges once. */
+export async function riderFreightLiability(riderId: string, branchIds?: string[]): Promise<{
+  riderId: string;
+  deliveryChargeCents: number;
+  additionalChargeCents: number;
+  totalCents: number;
+}> {
+  const rows = await db
+    .select({ entry: freightEntry, charge: freightCharge })
+    .from(freightEntry)
+    .innerJoin(freightCharge, eq(freightCharge.id, freightEntry.chargeId))
+    .where(and(
+      eq(freightEntry.riderId, riderId),
+      branchIds ? (branchIds.length ? inArray(freightEntry.branchId, branchIds) : sql`1 = 0`) : undefined,
+    ));
+  const totalCents = rows.reduce((total, row) => total + row.entry.amountCents, 0);
+  const additionalChargeCents = rows.reduce((total, row) => {
+    if (!row.charge.amountCents) return total;
+    return total + Math.round(row.entry.amountCents * (row.charge.additionalAmountCents ?? 0) / row.charge.amountCents);
+  }, 0);
+  return { riderId, deliveryChargeCents: totalCents - additionalChargeCents, additionalChargeCents, totalCents };
+}
+
 async function insertEntry(
   tx: FreightTransaction,
   input: Omit<FreightEntryRow, "id" | "code" | "ts"> & { codePrefix: string },

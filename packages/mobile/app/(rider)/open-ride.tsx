@@ -99,16 +99,18 @@ export default function OpenRideScreen() {
 
   const previewDistance = async () => {
     if (!active) return;
+    // Show the reason list immediately; GPS/network work must not block the
+    // rider from choosing the reason while the final distance is calculated.
+    setEndReason("");
+    setEndReasonDetails("");
+    setEndReasonPicker(true);
     try {
       await flushOpenRideBestEffort();
       const location = await currentRiderLocation();
       const preview = await client.riderOperations.openRidePreviewEnd({ rideId: active.id, ...location });
       setEndLocation(location);
       setDistancePreview(preview.distanceMeters);
-      setEndReason("");
-      setEndReasonDetails("");
       setError(null);
-      setEndReasonPicker(true);
     } catch (cause) {
       setError(apiMessage(cause, "Could not capture the ending GPS location."));
     }
