@@ -58,10 +58,11 @@ export default function OpenRideScreen() {
   const [startPicker, setStartPicker] = React.useState(false);
 
   const current = useQuery(orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }));
-  const active = current.data;
+  const active = current.data ?? null;
+  const statusLoaded = current.isSuccess;
   const availableRuns = useQuery({
     ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 50, riderId: user?.id, status: ["draft", "dispatched"] } }),
-    enabled: !active && Boolean(user?.id),
+    enabled: statusLoaded && !active && Boolean(user?.id),
     retry: false,
   });
 
@@ -98,6 +99,7 @@ export default function OpenRideScreen() {
       setDistancePreview(null);
       setLiveDistance(null);
       setPreviewRoute([]);
+      queryClient.setQueryData(orpc.riderOperations.openRideCurrent.queryKey({ input: {} }), null);
       void queryClient.invalidateQueries({ queryKey: orpc.riderOperations.key() });
     },
     onError: (cause) => setError(apiMessage(cause, "The Open ride could not be ended.")),
@@ -155,8 +157,8 @@ export default function OpenRideScreen() {
     {current.isError ? <Panel><Body>Could not load the Open ride status. Pull to refresh and try again.</Body></Panel> : null}
 
     <View style={styles.heroControls}>
-      {!active ? <Button title="Start Ride" loading={start.isPending} onPress={() => setStartPicker(true)} style={styles.heroButton} /> : null}
-      {active ? <Title color={colors.success} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
+      {statusLoaded && !active ? <Button title="Start Ride" loading={start.isPending} onPress={() => setStartPicker(true)} style={styles.heroButton} /> : null}
+      {statusLoaded && active ? <Title color={colors.statusGood} style={styles.heroKilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title> : null}
       {active && distancePreview == null ? <Button title="End ride & calculate KM" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.heroButton} /> : null}
       {active && distancePreview != null ? <Button title="Submit" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.heroButton} /> : null}
     </View>

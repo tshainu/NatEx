@@ -1,5 +1,6 @@
 import React from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
+import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { router } from "expo-router";
 import Constants from "expo-constants";
 import { Ionicons } from "@expo/vector-icons";
@@ -164,6 +165,7 @@ function RiderAttendance() {
   const [leaveTypeId, setLeaveTypeId] = React.useState("");
   const [startsOn, setStartsOn] = React.useState("");
   const [endsOn, setEndsOn] = React.useState("");
+  const [leavePicker, setLeavePicker] = React.useState<"start" | "end" | null>(null);
   const [reason, setReason] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(null);
   // Keep the action state responsive while the API request is in flight. The
@@ -185,9 +187,17 @@ function RiderAttendance() {
     <View style={styles.attendanceCard}><Body color={colors.mutedForeground}>Regular time 08:30–17:00 · short leave until 09:30 · half day until 12:30</Body><View style={styles.attendanceActions}>{!isClockedIn ? <Button title="Clock in" loading={clockIn.isPending} onPress={() => clockIn.mutate({})} style={{ ...styles.smallAction, backgroundColor: colors.statusGood, borderColor: colors.statusGood }} /> : <Button title="Clock out" variant="danger" loading={clockOut.isPending} onPress={() => { clockOut.mutate({}); void flushRiderGps(status.data?.workDate).catch(() => undefined); }} style={{ ...styles.smallAction, backgroundColor: "#DC2626", borderColor: "#DC2626" }} />}</View><View style={styles.attendanceTimes}><Small>Clocked in: {firstSession?.clockInAt ? new Date(firstSession.clockInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</Small>{lastSession?.clockOutAt ? <Small>Clocked out: {new Date(lastSession.clockOutAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Small> : null}<Small>Today: {sessions.length} session{sessions.length === 1 ? "" : "s"} · {row?.approvalStatus ?? "pending"}</Small></View></View>
     <View style={styles.leaveSummary}>{types.slice(0, 4).map((item) => <View key={item.leaveTypeId} style={styles.leaveMetric}><Small>{item.leaveType}</Small><Body>{item.availableHalfDays / 2} d balance</Body></View>)}<View style={styles.leaveMetric}><Small>Short leave</Small><Body>{summary.data?.shortLeaveDays ?? 0} / 2</Body></View><View style={styles.leaveMetric}><Small>Half days</Small><Body>{summary.data?.halfDays ?? 0}</Body></View></View>
     <View style={styles.settlement}><Label>SETTLEMENT TO HUB</Label>{cash.isPending ? <Small>Loading COD settlement…</Small> : cash.isError ? <Small color={colors.statusWarn}>{apiMessage(cash.error, "COD settlement could not be loaded.")}</Small> : <Mono>Rs. {((cash.data?.liabilityCents ?? 0) / 100).toLocaleString()}</Mono>}<Small>COD collected plus delivery charges currently assigned to you.</Small></View>
-    <View style={styles.leaveForm}><Label>APPLY LEAVE IN ADVANCE</Label><View style={styles.formGap}><Input label="Leave type" value={types.find((item) => item.leaveTypeId === leaveTypeId)?.leaveType ?? "Select a leave type"} editable={false} /><View style={styles.leaveTypeButtons}>{types.slice(0, 4).map((item) => <Pressable key={item.leaveTypeId} onPress={() => setLeaveTypeId(item.leaveTypeId)} style={[styles.leaveType, { borderColor: item.leaveTypeId === leaveTypeId ? colors.primary : colors.border }]}><Small>{item.leaveType}</Small></Pressable>)}</View><Input label="Start date" placeholder="YYYY-MM-DD" value={startsOn} onChangeText={setStartsOn} /><Input label="End date" placeholder="YYYY-MM-DD" value={endsOn} onChangeText={setEndsOn} /><Input label="Reason" value={reason} onChangeText={setReason} multiline /><Button title="Send leave request" loading={applyLeave.isPending} disabled={!leaveTypeId || !startsOn || !endsOn || !reason.trim() || Number.isNaN(Date.parse(startsOn)) || Number.isNaN(Date.parse(endsOn)) || Date.parse(endsOn) < Date.parse(startsOn)} onPress={() => { const days = Math.floor((Date.parse(endsOn) - Date.parse(startsOn)) / 86400000) + 1; applyLeave.mutate({ employeeId: "self", leaveTypeId, startsOn, endsOn, halfDays: days * 2, reason }); }} /></View></View>
+    <View style={styles.leaveForm}><Label>APPLY LEAVE IN ADVANCE</Label><View style={styles.formGap}><Input label="Leave type" value={types.find((item) => item.leaveTypeId === leaveTypeId)?.leaveType ?? "Select a leave type"} editable={false} /><View style={styles.leaveTypeButtons}>{types.slice(0, 4).map((item) => <Pressable key={item.leaveTypeId} onPress={() => setLeaveTypeId(item.leaveTypeId)} style={[styles.leaveType, { borderColor: item.leaveTypeId === leaveTypeId ? colors.primary : colors.border }]}><Small>{item.leaveType}</Small></Pressable>)}</View><LeaveDateField label="Start date" value={startsOn} onPress={() => setLeavePicker("start")} /><LeaveDateField label="End date" value={endsOn} onPress={() => setLeavePicker("end")} /><Input label="Reason" value={reason} onChangeText={setReason} multiline /><Button title="Send leave request" loading={applyLeave.isPending} disabled={!leaveTypeId || !startsOn || !endsOn || !reason.trim() || Number.isNaN(Date.parse(startsOn)) || Number.isNaN(Date.parse(endsOn)) || Date.parse(endsOn) < Date.parse(startsOn)} onPress={() => { const days = Math.floor((Date.parse(endsOn) - Date.parse(startsOn)) / 86400000) + 1; applyLeave.mutate({ employeeId: "self", leaveTypeId, startsOn, endsOn, halfDays: days * 2, reason }); }} /></View></View>
+    {leavePicker ? <DateTimePicker value={dateValue(leavePicker === "start" ? startsOn : endsOn)} mode="date" display="calendar" onChange={(event: DateTimePickerEvent, selected?: Date) => { if (event.type === "set" && selected) { const next = isoDate(selected); if (leavePicker === "start") setStartsOn(next); else setEndsOn(next); } setLeavePicker(null); }} /> : null}
     {message ? <Small color={colors.primary}>{message}</Small> : null}
   </Section>;
+}
+
+function isoDate(value: Date) { return value.toISOString().slice(0, 10); }
+function dateValue(value: string) { return value ? new Date(`${value}T12:00:00`) : new Date(); }
+function LeaveDateField({ label, value, onPress }: { label: string; value: string; onPress: () => void }) {
+  const colors = useColors();
+  return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.leaveDate, { borderColor: colors.border, backgroundColor: colors.surface }]}><Small>{label}</Small><Body>{value || "Select date"}</Body></Pressable>;
 }
 
 function MenuButton({ label, detail, onPress }: { label: string; detail: string; onPress: () => void }) {
@@ -453,5 +463,6 @@ const styles = StyleSheet.create({
   formGap: { gap: 10 },
   leaveTypeButtons: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   leaveType: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderRadius: 10 },
+  leaveDate: { minHeight: 58, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, justifyContent: "center", gap: 2 },
   passwordForm: { gap: 10 },
 });
