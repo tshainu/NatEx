@@ -13,13 +13,13 @@ import { Space } from "../../constants/theme";
 import { useColors } from "../../hooks/use-colors";
 import { apiMessage, orpc } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { date, plural } from "../../lib/format";
+import { colomboToday, date, plural } from "../../lib/format";
 import { useRiderRun } from "../../hooks/use-rider-run";
 
 function recentDays(count: number) {
+  const base = new Date(`${colomboToday()}T12:00:00`);
   return Array.from({ length: count }, (_, index) => {
-    const day = new Date();
-    day.setHours(0, 0, 0, 0);
+    const day = new Date(base);
     day.setDate(day.getDate() - count + 1 + index);
     return day.toISOString().slice(0, 10);
   });
@@ -31,10 +31,8 @@ export default function RiderTodayScreen() {
   const today = useQuery(orpc.collection.riderToday.queryOptions({ input: {} }));
   const runQuery = useRiderRun();
   const run = runQuery.data?.run;
-  const year = new Date().getFullYear();
-  const month = `${year}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
-  const leave = useQuery(orpc.hr.riderLeaveBalances.queryOptions({ input: { year } }));
-  const attendance = useQuery(orpc.hr.riderAttendanceSummary.queryOptions({ input: { year } }));
+  const todayDate = colomboToday();
+  const gpsToday = useQuery({ ...orpc.riderGps.own.queryOptions({ input: { workDate: todayDate } }), refetchInterval: 15_000 });
   const week = recentDays(7);
   const gpsWeek = useQueries({
     queries: week.map((workDate) => orpc.riderGps.own.queryOptions({ input: { workDate } })),
@@ -50,10 +48,7 @@ export default function RiderTodayScreen() {
   const todayRun = run?.items ?? [];
   const todayDelivered = todayRun.filter((item) => item.status === "Delivered").length;
   const todayFailed = todayRun.filter((item) => item.status === "Failed").length;
-  const leaveDays = (leave.data ?? []).reduce((sum, row) => sum + ((row.availableHalfDays ?? 0) / 2), 0);
-  const overtimeMinutes = (attendance.data?.rows ?? [])
-    .filter((row) => row.workDate.startsWith(month))
-    .reduce((sum, row) => sum + (row.overtimeMinutes ?? 0), 0);
+  const todayPending = todayRun.filter((item) => item.status !== "Delivered").length;
   const rowsByDate = new Map((performance.data ?? []).map((row) => [row.date, row]));
   const assigned = week.map((day) => rowsByDate.get(day)?.assignedCount ?? (day === week[6] ? todayRun.length : 0));
   const delivered = week.map((day) => rowsByDate.get(day)?.deliveredByCutoff ?? (day === week[6] ? todayDelivered : 0));
@@ -62,14 +57,13 @@ export default function RiderTodayScreen() {
   const refresh = () => {
     void today.refetch();
     void runQuery.refetch();
-    void leave.refetch();
-    void attendance.refetch();
+    void gpsToday.refetch();
     void performance.refetch();
     gpsWeek.forEach((query) => void query.refetch());
   };
 
   return (
-    <Screen inTabs refreshing={today.isRefetching} onRefresh={refresh}>
+      <Screen inTabs refreshing={today.isRefetching || gpsToday.isRefetching} onRefresh={refresh}>
       <ScreenHeader title="Home" subtitle={`${user?.name ?? "Rider"} · ${today.data ? date(today.data.pickupDate) : "Today"}`} />
 
       <HeroPanel
@@ -81,9 +75,9 @@ export default function RiderTodayScreen() {
       />
 
       <Section style={styles.kpiStrip}>
-        <Kpi label="OT · MONTH" value={attendance.isSuccess ? `${(overtimeMinutes / 60).toFixed(1)} h` : "—"} icon="time-outline" color={colors.statusWarn} />
-        <Kpi label="LEAVE · YEAR" value={leave.isSuccess ? `${leaveDays} d` : "—"} icon="calendar-outline" color={colors.statusGood} />
-        <Kpi label="DISTANCE · TODAY" value={gpsWeek[6]?.isSuccess ? `${(dailyKm[6] ?? 0).toFixed(1)} km` : "—"} icon="navigate-outline" color={colors.statusMoving} />
+        <Kpi label="DELIVERED · TODAY" value={runQuery.isSuccess ? String(todayDelivered) : "—"} icon="checkmark-circle-outline" color={colors.statusGood} />
+        <Kpi label="PENDING · TODAY" value={runQuery.isSuccess ? String(todayPending) : "—"} icon="time-outline" color={colors.statusWarn} />
+        <Kpi label="TRIP · TODAY" value={gpsToday.isSuccess ? `${((gpsToday.data?.day?.distanceMeters ?? 0) / 1000).toFixed(2)} km` : "—"} icon="navigate-outline" color={colors.statusMoving} onPress={() => router.push("/(rider)/route")} />
       </Section>
 
       <Panel>
@@ -207,9 +201,10 @@ function HeroStat({ label, value, colors }: { label: string; value: number; colo
   return <View style={styles.heroStat}><Mono color={colors.foreground} style={styles.heroValue}>{value}</Mono><Small>{label}</Small></View>;
 }
 
-function Kpi({ label, value, icon, color }: { label: string; value: string; icon: keyof typeof Ionicons.glyphMap; color: string }) {
+function Kpi({ label, value, icon, color, onPress }: { label: string; value: string; icon: keyof typeof Ionicons.glyphMap; color: string; onPress?: () => void }) {
   const colors = useColors();
-  return <View style={[styles.kpi, { borderColor: colors.border, backgroundColor: colors.surface }]}><View style={[styles.kpiIcon, { backgroundColor: `${color}22` }]}><Ionicons name={icon} size={16} color={color} /></View><Small>{label}</Small><Mono style={styles.kpiValue}>{value}</Mono></View>;
+  const content = <><View style={[styles.kpiIcon, { backgroundColor: `${color}22` }]}><Ionicons name={icon} size={16} color={color} /></View><Small>{label}</Small><Mono style={styles.kpiValue}>{value}</Mono></>;
+  return onPress ? <Pressable onPress={onPress} style={[styles.kpi, { borderColor: colors.border, backgroundColor: colors.surface }]}>{content}</Pressable> : <View style={[styles.kpi, { borderColor: colors.border, backgroundColor: colors.surface }]}>{content}</View>;
 }
 
 const styles = StyleSheet.create({

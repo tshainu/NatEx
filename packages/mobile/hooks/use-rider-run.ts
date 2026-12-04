@@ -68,6 +68,7 @@ export function useRiderRun(enabled = true) {
     queryKey: [...riderRunKey, getSession()?.user.id ?? null],
     networkMode: "always",
     retry: false,
+    refetchInterval: 15_000,
     queryFn: async (): Promise<RiderRun> => {
       const today = colomboToday();
       try {

@@ -24,6 +24,8 @@ type RegisterEntry = {
   date: string;
   type: string;
   distanceMeters: number;
+  countedDistanceMeters: number;
+  duplicatedByRunsheet?: boolean;
   start: Date | string | null;
   end: Date | string | null;
   status: string;
@@ -53,6 +55,7 @@ export default function RiderRouteScreen() {
       date: row.day.workDate,
       type: "runsheet",
       distanceMeters: row.day.distanceMeters,
+      countedDistanceMeters: row.day.distanceMeters,
       start: row.day.clockInAt,
       end: row.day.clockOutAt,
       status: row.day.syncState,
@@ -64,11 +67,21 @@ export default function RiderRouteScreen() {
     }));
     for (const ride of rides.data ?? []) {
       const routePoints = (ride.routePoints ?? []) as RoutePoint[];
+      const rideStart = new Date(ride.startedAt).getTime();
+      const rideEnd = ride.endedAt ? new Date(ride.endedAt).getTime() : Number.POSITIVE_INFINITY;
+      const duplicatedByRunsheet = rows.some((row) => {
+        if (row.type !== "runsheet" || row.date !== isoDate(new Date(ride.startedAt))) return false;
+        const start = row.start ? new Date(row.start).getTime() : Number.NaN;
+        const end = row.end ? new Date(row.end).getTime() : Number.POSITIVE_INFINITY;
+        return Number.isFinite(start) && rideEnd >= start && rideStart <= end;
+      });
       rows.push({
         id: `open-${ride.id}`,
         date: isoDate(new Date(ride.startedAt)),
         type: ride.rideType,
         distanceMeters: ride.distanceMeters,
+        countedDistanceMeters: duplicatedByRunsheet ? 0 : ride.distanceMeters,
+        duplicatedByRunsheet,
         start: ride.startedAt,
         end: ride.endedAt,
         status: ride.status,
@@ -79,17 +92,17 @@ export default function RiderRouteScreen() {
         reason: ride.endReason,
       });
     }
-    return rows.sort((a, b) => a.date.localeCompare(b.date) || String(a.start).localeCompare(String(b.start)));
+    return rows.sort((a, b) => b.date.localeCompare(a.date) || String(b.start).localeCompare(String(a.start)));
   }, [gps.data, rides.data]);
 
   const daily = useMemo(() => Object.entries(entries.reduce<Record<string, number>>((result, row) => {
-    result[row.date] = (result[row.date] ?? 0) + row.distanceMeters;
+    result[row.date] = (result[row.date] ?? 0) + row.countedDistanceMeters;
     return result;
   }, {})).map(([date, distanceMeters]) => ({ date, distanceMeters })), [entries]);
   const max = Math.max(...daily.map((row) => row.distanceMeters), 1);
-  const total = entries.reduce((sum, row) => sum + row.distanceMeters, 0);
-  const runsheetTotal = entries.filter((row) => row.type === "runsheet").reduce((sum, row) => sum + row.distanceMeters, 0);
-  const openRideTotal = entries.filter((row) => row.type !== "runsheet").reduce((sum, row) => sum + row.distanceMeters, 0);
+  const total = entries.reduce((sum, row) => sum + row.countedDistanceMeters, 0);
+  const runsheetTotal = entries.filter((row) => row.type === "runsheet").reduce((sum, row) => sum + row.countedDistanceMeters, 0);
+  const openRideTotal = entries.filter((row) => row.type !== "runsheet").reduce((sum, row) => sum + row.countedDistanceMeters, 0);
   const applyRange = () => { if (draftFrom <= draftTo) { setFrom(draftFrom); setTo(draftTo); setExpanded({}); } };
 
   return <Screen><ScreenHeader title="Running chart" subtitle="Every recorded kilometre by date and ride type" />
@@ -100,7 +113,7 @@ export default function RiderRouteScreen() {
       <Card style={styles.sourceCard}><Label>RUNSHEET GPS</Label><Title>{km(runsheetTotal)} km</Title><Small>{entries.filter((row) => row.type === "runsheet").length} records</Small></Card>
       <Card style={styles.sourceCard}><Label>OPEN TRIPS</Label><Title>{km(openRideTotal)} km</Title><Small>{entries.filter((row) => row.type !== "runsheet").length} records</Small></Card>
     </View>
-    <Panel><View style={styles.panelHeader}><Label>KM GRAPH</Label><Small>{daily.length} active dates · all sources combined</Small></View>{daily.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><Svg width={Math.max(340, daily.length * 58)} height={205} viewBox={`0 0 ${Math.max(340, daily.length * 58)} 205`}>{daily.map((row, index) => { const height = Math.max(4, row.distanceMeters / max * 130); const x = index * 58 + 17; return <G key={row.date}><Rect x={x} y={150 - height} width={32} height={height} rx={6} fill={colors.primary} /><SvgText x={x + 16} y={174} fill={colors.foreground} fontSize="9" textAnchor="middle">{row.date.slice(5)}</SvgText><SvgText x={x + 16} y={191} fill={colors.foreground} fontSize="9" textAnchor="middle">{km(row.distanceMeters)}</SvgText></G>; })}</Svg></ScrollView> : <Small>No accepted running distance in this range.</Small>}<Small>Each bar is the combined distance for that date. Expand a record below to trace its kilometres to the source and GPS data.</Small></Panel>
+    <Panel><View style={styles.panelHeader}><Label>KM GRAPH</Label><Small>{daily.length} active dates · all sources combined</Small></View>{daily.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><Svg width={Math.max(340, daily.length * 58)} height={205} viewBox={`0 0 ${Math.max(340, daily.length * 58)} 205`}>{daily.map((row, index) => { const height = Math.max(4, row.distanceMeters / max * 130); const x = index * 58 + 17; return <G key={row.date}><Rect x={x} y={150 - height} width={32} height={height} rx={6} fill={colors.primary} /><SvgText x={x + 16} y={174} fill={colors.foreground} fontSize="9" textAnchor="middle">{row.date.slice(5)}</SvgText><SvgText x={x + 16} y={191} fill={colors.foreground} fontSize="9" textAnchor="middle">{km(row.distanceMeters)}</SvgText></G>; })}</Svg></ScrollView> : <Small>No accepted running distance in this range.</Small>}<Small>Overlapping Open Trips are shown in the register but are not added twice to the total.</Small></Panel>
     <Panel><Label>RIDE REGISTER · {entries.length} RECORDS</Label>{entries.length ? entries.map((row) => {
       const isExpanded = Boolean(expanded[row.id]);
       return <View key={row.id} style={styles.record}>
@@ -114,7 +127,7 @@ export default function RiderRouteScreen() {
           <Small>End location: {pointLabel(row.endLocation)}</Small>
           {row.place ? <Small>Place: {row.place}</Small> : null}
           {row.reason ? <Small>Trip reason: {row.reason}</Small> : null}
-          <Small>Distance included in total: {km(row.distanceMeters)} km</Small>
+          <Small>{row.duplicatedByRunsheet ? `Distance recorded: ${km(row.distanceMeters)} km · already included in Runsheet GPS` : `Distance included in total: ${km(row.countedDistanceMeters)} km`}</Small>
         </View> : null}
       </View>;
     }) : <Small>No rides recorded in this range.</Small>}</Panel>
