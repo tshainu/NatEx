@@ -63,6 +63,7 @@ const SPECIALISED_BANKS = [
 ] as const;
 
 const OTHER_BANK = "__other_bank__";
+const PORTAL_USERNAME_PATTERN = /^[a-z0-9._-]{2,60}$/i;
 
 export interface EditableMerchant {
   id: string;
@@ -523,7 +524,7 @@ export function OnboardMerchantDialog({
     !withPortal ||
     (portalName.trim().length >= 2 &&
       portalPhone.trim().length >= 9 &&
-      (!withPasswordLogin || (portalUsername.trim().length >= 2 && portalPassword.length >= 8)));
+      (!withPasswordLogin || (PORTAL_USERNAME_PATTERN.test(portalUsername.trim()) && portalPassword.length >= 8)));
   const selectedBank = payoutBank === OTHER_BANK ? otherBank.trim() : payoutBank;
   const payoutTouched = Boolean(
     payoutBeneficiary.trim() || payoutBank || otherBank.trim() || payoutBranch.trim() || payoutAccount.trim(),
@@ -558,6 +559,10 @@ export function OnboardMerchantDialog({
               if (submitting.current) return;
               if (!payoutOk) {
                 setProblem("Complete all bank payout fields or leave them blank.");
+                return;
+              }
+              if (withPortal && withPasswordLogin && !PORTAL_USERNAME_PATTERN.test(portalUsername.trim())) {
+                setProblem("Username must use 2–60 letters, numbers, dots, underscores, or hyphens. Spaces are not allowed.");
                 return;
               }
               submitting.current = true;
@@ -756,6 +761,11 @@ export function OnboardMerchantDialog({
                       autoComplete="username"
                       placeholder="e.g. acme-courier"
                     />
+                    {!PORTAL_USERNAME_PATTERN.test(portalUsername.trim()) && portalUsername.trim().length > 0 ? (
+                      <span role="alert" className="text-[12px] text-status-warn">
+                        Use 2–60 letters, numbers, dots, underscores, or hyphens. Spaces are not allowed.
+                      </span>
+                    ) : null}
                   </Field>
                   <Field label="Temporary password" hint="At least 8 characters. Share it directly with the merchant.">
                     <Input
