@@ -179,7 +179,7 @@ export default function Login({ merchantOnly = false }: { merchantOnly?: boolean
           </p>
           <p className="mt-1.5 text-[13px] leading-relaxed text-text-lo">
             {merchantOnly
-              ? "Sign in with the username and password set up for your NatEx Merchant account, or use your registered phone number."
+              ? "Sign in with the username and password set up for your NatEx Merchant account."
               : "Sign in with your username and password, or with your registered phone number — a six-digit code is sent by SMS. Operations, finance and admin also confirm with an authenticator app."}
           </p>
           <div className="mt-4 text-[13px]">
@@ -241,7 +241,7 @@ export default function Login({ merchantOnly = false }: { merchantOnly?: boolean
                 >
                   Sign in
                 </Button>
-                  <Button
+                  {!merchantOnly ? <Button
                     type="button"
                     variant="dark"
                     className="w-full"
@@ -249,11 +249,11 @@ export default function Login({ merchantOnly = false }: { merchantOnly?: boolean
                       setMethod("phone");
                       setRoleError(null);
                       passwordLogin.reset();
-                  }}
-                >
-                  <ArrowLeft aria-hidden />
-                  Sign in with phone instead
-                </Button>
+                    }}
+                  >
+                    <ArrowLeft aria-hidden />
+                    Sign in with phone instead
+                  </Button> : null}
               </form>
             ) : !challenge ? (
               <form

@@ -109,6 +109,66 @@ function Authenticated({ children }: { children: React.ReactNode }) {
   return <Shell>{children}</Shell>;
 }
 
+function MerchantHostAuthenticated({ children }: { children: React.ReactNode }) {
+  const { session } = useAuth();
+  if (!session || !rolesOfUser(session.user).includes("merchant")) return <Login merchantOnly />;
+  return <Shell>{children}</Shell>;
+}
+
+function MerchantHostPortal({ path, children }: { path: string; children: React.ReactNode }) {
+  return (
+    <Route path={path}>
+      <MerchantHostAuthenticated>{children}</MerchantHostAuthenticated>
+    </Route>
+  );
+}
+
+function MerchantHostRoutes() {
+  return (
+    <Switch>
+      <Route path="/">
+        <Redirect to="/merchant" replace />
+      </Route>
+      <Route path="/login">
+        <Login merchantOnly />
+      </Route>
+      <Route path="/merchant-login">
+        <Redirect to="/login" replace />
+      </Route>
+      <MerchantHostPortal path="/merchant">
+        <MerchantDashboard />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/book">
+        <MerchantBook />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/pickups">
+        <MerchantPickups />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/parcels">
+        <MerchantParcels />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/tracking">
+        <MerchantTracking />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/ndr">
+        <MerchantNdr />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/disputes">
+        <MerchantDisputes />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/statement">
+        <MerchantStatement />
+      </MerchantHostPortal>
+      <MerchantHostPortal path="/merchant/account">
+        <MerchantAccount />
+      </MerchantHostPortal>
+      <Route>
+        <Redirect to="/merchant" replace />
+      </Route>
+    </Switch>
+  );
+}
+
 /** A single authenticated route, wrapped in the shell and the role guard. */
 function Portal({ path, children }: { path: string; children: React.ReactNode }) {
   return (
@@ -138,6 +198,9 @@ function NotFound() {
 }
 
 function Routes() {
+  if (typeof window !== "undefined" && window.location.hostname === "merchant.204-13-236-153.sslip.io") {
+    return <MerchantHostRoutes />;
+  }
   return (
     <Switch>
       <Route path="/" component={Landing} />
