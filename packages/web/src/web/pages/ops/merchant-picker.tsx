@@ -22,7 +22,7 @@ export function filterBookableMerchants(
   return merchants.filter(
     (merchant) =>
       merchant.status === "active" &&
-      (!search || merchant.name.toLowerCase().includes(search)),
+      (!search || [merchant.name, merchant.id, merchant.address ?? ""].some((value) => value.toLowerCase().includes(search))),
   );
 }
 
@@ -227,7 +227,8 @@ export function MerchantPicker({
             id={listboxId}
             role="listbox"
             aria-label="Bookable merchants"
-            className="mt-1 max-h-56 overflow-y-auto py-1"
+            className="natex-scroll mt-1 max-h-56 min-h-0 overscroll-contain overflow-x-hidden overflow-y-auto py-1 [touch-action:pan-y]"
+            onWheel={(event) => event.stopPropagation()}
           >
             {matches.map((merchant, index) => (
               <button

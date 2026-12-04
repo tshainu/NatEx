@@ -512,7 +512,11 @@ export async function listBags(
 ) {
   // The Bags workspace is a hub work queue. Non-global users must only see
   // bags belonging to their assigned hub, not sibling operational branches.
-  const branchIds = isGlobalScope(scope.role) ? undefined : [scope.branchId];
+  const branchIds = isGlobalScope(scope.role)
+    ? undefined
+    : scope.role === "ops"
+      ? await identity.operationsBranchScope(scope.branchId)
+      : [scope.branchId];
   const filters = [bagScope(scope, branchIds)];
   if (filter.status?.length) filters.push(inArray(bag.status, filter.status));
   if (filter.destHubId) filters.push(eq(bag.destHubId, filter.destHubId));

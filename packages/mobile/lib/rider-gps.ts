@@ -50,7 +50,10 @@ export async function startRiderGps(): Promise<{ enabled: boolean; message?: str
       };
     }
     await AsyncStorage.setItem(ACTIVE_KEY, "1");
-    await Location.startLocationUpdatesAsync(TASK, { accuracy: Location.Accuracy.Balanced, timeInterval: 30000, distanceInterval: 50, showsBackgroundLocationIndicator: true, foregroundService: { notificationTitle: "NatEx route tracking", notificationBody: "Your rider route is being recorded while clocked in." } });
+    // Target roughly 30 points per kilometre. The native provider may still
+    // emit fewer points when the rider is stationary, signal is weak, or the
+    // OS applies background power-saving; timeInterval remains the fallback.
+    await Location.startLocationUpdatesAsync(TASK, { accuracy: Location.Accuracy.Balanced, timeInterval: 30000, distanceInterval: 33, showsBackgroundLocationIndicator: true, foregroundService: { notificationTitle: "NatEx route tracking", notificationBody: "Your rider route is being recorded while clocked in." } });
     return { enabled: true };
   } catch {
     await AsyncStorage.removeItem(ACTIVE_KEY);

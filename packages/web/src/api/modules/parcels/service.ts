@@ -173,13 +173,16 @@ async function parcelRegisterScopeFilter(scope: Principal) {
 }
 
 /** Assert the caller is allowed to see this parcel at all. */
-function assertVisible(row: ParcelRow, scope: Principal): void {
+async function assertVisible(row: ParcelRow, scope: Principal): Promise<void> {
   if (isGlobalScope(scope.role) || hasUltimateAdminRole(scope)) return;
   if (scope.role === "merchant") {
     if (row.merchantId !== scope.merchantId) errors.notFound("Parcel");
     return;
   }
-  if (row.branchId !== scope.branchId) {
+  const visibleBranchIds = scope.role === "ops" && scope.branchId
+    ? await identityService.operationsBranchScope(scope.branchId)
+    : [scope.branchId];
+  if (!visibleBranchIds.includes(row.branchId)) {
     errors.forbidden("This parcel belongs to another branch.", {
       parcelBranchId: row.branchId,
     });
@@ -1641,7 +1644,7 @@ export async function transitionParcel(
   const row =
     (await getParcelByAwb(input.awbOrId)) ?? (await getParcelById(input.awbOrId));
   if (!row) errors.notFound(`Parcel ${input.awbOrId}`);
-  assertVisible(row!, actor);
+  await assertVisible(row!, actor);
 
   const from = row!.status as ParcelStatus;
   const to = input.to;
@@ -1729,7 +1732,7 @@ export async function transitionParcel(
         currentStatus: latest!.status,
       });
     }
-    assertVisible(latest!, actor);
+    await assertVisible(latest!, actor);
     const now = new Date();
     const [updated] = await tx
       .update(parcel)
@@ -1965,7 +1968,13 @@ export async function parcelsAwaiting(
   scope: Principal,
   limit = 200,
 ): Promise<ParcelRow[]> {
-  const filters = [inArray(parcel.status, statuses), scopeFilter(scope)].filter(
+  const branchScope = scope.role === "ops" && scope.branchId
+    ? await identityService.operationsBranchScope(scope.branchId)
+    : null;
+  const filters = [
+    inArray(parcel.status, statuses),
+    branchScope?.length ? inArray(parcel.branchId, branchScope) : scopeFilter(scope),
+  ].filter(
     (f) => f !== undefined,
   );
   return db
@@ -2072,7 +2081,7 @@ export async function updateDeliveryDetails(
 ): Promise<ParcelRow> {
   const row = await getParcelById(parcelId);
   if (!row) errors.notFound(`Parcel ${parcelId}`);
-  assertVisible(row!, actor);
+  await assertVisible(row!, actor);
 
   const changes: string[] = [];
   if (patch.destAddress && patch.destAddress !== row!.destAddress) {

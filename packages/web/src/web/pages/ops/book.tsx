@@ -70,6 +70,15 @@ const EMPTY: Form = {
   destLng: "",
 };
 
+const BOOKING_CARD_OUTLINES = [
+  "border-amber-400/70 bg-amber-50/30 dark:bg-amber-950/10",
+  "border-emerald-500/70 bg-emerald-50/25 dark:bg-emerald-950/10",
+  "border-sky-500/70",
+  "border-violet-500/70",
+  "border-rose-400/70",
+  "border-cyan-500/70",
+] as const;
+
 type Booking = Awaited<ReturnType<typeof client.parcels.create>>;
 
 function receiptDataForBooking(booking: Booking, branch: CounterBookingReceiptData["branch"], receiptContact?: CounterBookingReceiptData["receiptContact"]): CounterBookingReceiptData {
@@ -103,8 +112,17 @@ export default function OpsBook() {
   const [form, setForm] = React.useState<Form>(EMPTY);
   const [booked, setBooked] = React.useState<Booking | null>(null);
   const [printNotice, setPrintNotice] = React.useState<string | null>(null);
+  const [cardOutlines] = React.useState(() => {
+    const shuffled = [...BOOKING_CARD_OUTLINES];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
+    }
+    return shuffled;
+  });
   const receiptPopupRef = React.useRef<ReceiptPrintWindow | null>(null);
   const submissionInFlight = React.useRef(false);
+  const cardClass = (index: number) => cardOutlines[index % cardOutlines.length]!;
 
   const merchants = useQuery({
     ...orpc.merchants.options.queryOptions(),
@@ -366,7 +384,7 @@ export default function OpsBook() {
     >
       {receiptContact.error ? <ErrorNote>{apiMessage(receiptContact.error, "Receipt contact details could not be loaded.")}</ErrorNote> : null}
       {booked ? (
-        <Card className="max-w-3xl border-status-good/40 bg-status-good/8">
+        <Card className={`max-w-3xl ${cardClass(0)}`}>
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-status-good" aria-hidden />
             <div>
@@ -407,7 +425,7 @@ export default function OpsBook() {
         className="grid max-w-5xl gap-5 lg:grid-cols-2"
         onSubmit={submit}
       >
-        <Card title="Merchant &amp; Sender" className="border-amber-400/70 bg-amber-50/30 dark:bg-amber-950/10">
+        <Card title="Merchant &amp; Sender" className={cardClass(1)}>
           <div className="space-y-4">
             <Field label="Merchant" hint="Only merchants in your assigned district are listed.">
               <MerchantPicker
@@ -502,7 +520,7 @@ export default function OpsBook() {
         </Card>
 
         <div className="space-y-5">
-          <Card title="Destination &amp; Recipient" className="border-emerald-500/70 bg-emerald-50/25 dark:bg-emerald-950/10">
+          <Card title="Destination &amp; Recipient" className={cardClass(2)}>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Consignee name">
@@ -534,6 +552,7 @@ export default function OpsBook() {
           {hasCoords && serviceability.data ? (
             <Card
               title="Serviceability"
+              className={cardClass(3)}
               actions={
                 <Badge variant={serviceability.data.serviceable ? "brand" : "outline"}>
                   {serviceability.data.serviceable ? "Serviceable" : "Not serviceable"}
