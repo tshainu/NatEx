@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { AddressFields } from "@/components/natex/address-fields";
 import { MerchantAddressLabel } from "@/components/natex/merchant-address-label";
-import { EMPTY_ADDRESS, formatAddress, isCompleteAddress, type AddressParts } from "@/lib/address";
+import { districtFromAddress, EMPTY_ADDRESS, formatAddress, isCompleteAddress, type AddressParts } from "@/lib/address";
 import { useInvalidateParcels, useMerchantProfile, bulkChunk } from "@/queries/merchant";
 import { BulkUpload } from "./book-csv";
 
@@ -85,6 +85,7 @@ interface Form {
   widthCm: string;
   heightCm: string;
   cod: string;
+  codIncludesDeliveryCharge: boolean;
   declared: string;
   additional: string;
   additionalReason: string;
@@ -100,6 +101,7 @@ const EMPTY: Form = {
   widthCm: "",
   heightCm: "",
   cod: "",
+  codIncludesDeliveryCharge: false,
   declared: "",
   additional: "",
   additionalReason: "",
@@ -177,6 +179,26 @@ function SingleBooking({
   const weight = kgToGrams(form.weightKg, maxWeightGrams);
   const cod = rupeesToCents(form.cod);
   const declared = rupeesToCents(form.declared);
+  const originDistrict = districtFromAddress(sender?.address ?? "");
+  const quoteWeight = "grams" in weight ? weight.grams : 1;
+  const quoteDimensions = {
+    lengthCm: form.lengthCm.trim() ? Number(form.lengthCm) : null,
+    widthCm: form.widthCm.trim() ? Number(form.widthCm) : null,
+    heightCm: form.heightCm.trim() ? Number(form.heightCm) : null,
+  };
+  const deliveryQuote = useQuery({
+    ...orpc.rateCards.merchantQuote.queryOptions({
+      input: {
+        band: originDistrict && form.destAddress.district && originDistrict === form.destAddress.district ? "local" : "outstation",
+        weightGrams: quoteWeight,
+        ...quoteDimensions,
+        requested: [],
+      },
+    }),
+    enabled: Boolean(originDistrict && form.destAddress.district && "grams" in weight),
+    staleTime: 30_000,
+    retry: false,
+  });
 
   const submit = async () => {
     setError(null);
@@ -254,6 +276,7 @@ function SingleBooking({
               widthCm: form.widthCm.trim() ? Number(form.widthCm) : null,
               heightCm: form.heightCm.trim() ? Number(form.heightCm) : null,
               codAmountCents: (cod as { cents: number }).cents,
+              codIncludesDeliveryCharge: form.codIncludesDeliveryCharge,
               declaredValueCents: (declared as { cents: number }).cents,
               additionalAmountCents: (additional as { cents: number }).cents,
               additionalAmountReason: form.additionalReason.trim() || null,
@@ -412,12 +435,33 @@ function SingleBooking({
                 <Field label="Declared value (Rs.)" error={fieldErrors.declared}>
                   <Input value={form.declared} onChange={set("declared")} inputMode="decimal" className="font-mono" />
                 </Field>
+                {codEnabled && "cents" in cod && cod.cents > 0 ? (
+                  <label className="col-span-2 flex items-start gap-2 rounded-md border border-input bg-card p-3 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={form.codIncludesDeliveryCharge}
+                      onChange={(e) => {
+                        keyRef.current = null;
+                        setForm((f) => ({ ...f, codIncludesDeliveryCharge: e.target.checked }));
+                      }}
+                      className="mt-0.5 size-4 accent-brand"
+                    />
+                    <span>
+                      <span className="block font-medium">Delivery charge included in COD amount</span>
+                      <span className="block text-[12px] text-muted-foreground">The recipient pays the delivery charge as part of the COD total.</span>
+                    </span>
+                  </label>
+                ) : null}
                 <Field label="Additional charge (Rs.)" error={fieldErrors.additional}>
                   <Input value={form.additional} onChange={set("additional")} inputMode="decimal" className="font-mono" />
                 </Field>
                 <Field label="Additional charge reason" error={fieldErrors.additionalReason}>
                   <Input value={form.additionalReason} onChange={set("additionalReason")} placeholder="Optional handling reason" />
                 </Field>
+              </div>
+              <div className="rounded-md border border-brand/30 bg-brand/5 px-3 py-2 text-[13px]">
+                <span className="font-medium">Calculated delivery charge: </span>
+                {deliveryQuote.isFetching ? "Calculating…" : deliveryQuote.data ? money(deliveryQuote.data.totalCents) : deliveryQuote.error ? "Unavailable for this address/rate card" : "Enter weight and destination district"}
               </div>
             </div>
           </Card>

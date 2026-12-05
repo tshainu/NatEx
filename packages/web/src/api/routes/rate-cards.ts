@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminProc, mutate, deskProc } from "../middleware/pipeline";
+import { adminProc, merchantProc, mutate, deskProc } from "../middleware/pipeline";
 import * as rateCardService from "../modules/merchants/rate-cards";
 import { MAX_ACCEPTED_WEIGHT_GRAMS } from "../modules/merchants/pricing";
 
@@ -175,6 +175,15 @@ export const quoteForMerchant = deskProc
     return rateCardService.quoteForMerchant(merchantId, q);
   });
 
+/** Merchant self-service quote: only the caller's assigned active tariff is exposed. */
+export const merchantQuote = merchantProc
+  .input(quoteInput)
+  .handler(({ input, context }) => {
+    const merchantId = context.principal.merchantId;
+    if (!merchantId) throw new Error("This merchant login is not linked to a merchant account.");
+    return rateCardService.quoteForMerchant(merchantId, input);
+  });
+
 export const assign = adminProc
   .input(z.object({ merchantId: z.string().min(1), rateCardId: z.string().min(1).nullable() }))
   .handler(({ input, context }) =>
@@ -203,5 +212,6 @@ export const rateCards = {
   discard,
   quote,
   quoteForMerchant,
+  merchantQuote,
   assign,
 };
