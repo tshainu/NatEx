@@ -12,6 +12,7 @@ import { Page, Card, KeyValue, KeyValueGrid, ErrorNote, SuccessNote } from "@/co
 import { TabStrip, useTabParam } from "@/components/natex/tab-strip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIntentMutation } from "@/lib/mutation";
+import { useOpenDispute } from "@/queries/disputes";
 import { DisputeList } from "../disputes/shared";
 
 const TABS = ["profile", "tracking", "bank", "rider", "password", "complaints", "support"] as const;
@@ -87,6 +88,8 @@ function PasswordTab() {
 function ComplaintsTab() { return <div id="panel-complaints" role="tabpanel" className="mt-5"><DisputeList mode="merchant" view="all" /></div>; }
 
 function SupportTab() {
-  const [subject, setSubject] = React.useState(""); const [message, setMessage] = React.useState(""); const [sent, setSent] = React.useState(false);
-  return <div id="panel-support" role="tabpanel" className="mt-5"><Card title="Fault ticket chat" description="Send a clear issue report to NatEx support. Include a tracking number where relevant."><div className="max-w-2xl space-y-4"><Field label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Pickup not received" /></Field><Field label="Message"><Textarea rows={6} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Describe the problem, date, tracking number and the outcome you need." /></Field><Button disabled={!subject.trim() || message.trim().length < 10} onClick={() => setSent(true)}><LifeBuoy aria-hidden />Submit fault ticket</Button>{sent ? <SuccessNote>Your fault ticket has been recorded for support follow-up.</SuccessNote> : <p className="text-[12px] text-muted-foreground"><ShieldCheck className="mr-1 inline size-3" />Do not include passwords, full bank account numbers or other secrets.</p>}</div></Card></div>;
+  const [subject, setSubject] = React.useState(""); const [message, setMessage] = React.useState("");
+  const ticket = useOpenDispute({ onSuccess: () => { setSubject(""); setMessage(""); }, onError: () => undefined });
+  const submit = () => ticket.mutate({ type: "other", claimAmountCents: 0, description: `Support ticket: ${subject.trim()}\n\n${message.trim()}` });
+  return <div id="panel-support" role="tabpanel" className="mt-5"><Card title="Fault ticket chat" description="Send a clear issue report to NatEx support. Your ticket is saved in Complaints for follow-up."><div className="max-w-2xl space-y-4"><Field label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Pickup not received" /></Field><Field label="Message"><Textarea rows={6} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Describe the problem, date, tracking number and the outcome you need." /></Field><Button disabled={!subject.trim() || message.trim().length < 10 || ticket.isPending} onClick={submit}><LifeBuoy aria-hidden />{ticket.isPending ? "Submitting…" : "Submit fault ticket"}</Button>{ticket.error ? <ErrorNote>{apiMessage(ticket.error, "The fault ticket could not be submitted.")}</ErrorNote> : null}{ticket.data ? <SuccessNote>Your fault ticket has been recorded. NatEx support will follow up in Complaints.</SuccessNote> : <p className="text-[12px] text-muted-foreground"><ShieldCheck className="mr-1 inline size-3" />Do not include passwords, full bank account numbers or other secrets.</p>}</div></Card></div>;
 }
