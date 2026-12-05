@@ -150,6 +150,16 @@ export async function listAwbBatches() {
   });
 }
 
+/** Merchant view of its own allocations; never return another merchant's batches. */
+export async function listMerchantAwbBatches(merchantId: string) {
+  const batches = await listAwbBatches();
+  return batches
+    .filter((batch) => batch.assigneeType === "merchant" && batch.assigneeId === merchantId)
+    .map(({ id, seriesNumber, batchCode, awbStart, awbEnd, labelCount, usedCount, retiredCount, unusedCount, status, assignmentStatus, assignedAt, createdAt }) => ({
+      id, seriesNumber, batchCode, awbStart, awbEnd, labelCount, usedCount, retiredCount, unusedCount, status, assignmentStatus, assignedAt, createdAt,
+    }));
+}
+
 /** Generate an atomic set of planned batches. The two-argument form remains a legacy 1,000-label random allocation. */
 export function createAwbBatches(batchCount: number, actor: Principal): Promise<AwbBatchWithSeries[]>;
 export function createAwbBatches(batchCount: number, numbersPerBatch: number, startingTrackingNumber: string, actor: Principal): Promise<AwbBatchWithSeries[]>;

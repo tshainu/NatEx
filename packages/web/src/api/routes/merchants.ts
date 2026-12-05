@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminProc, authedProc, mutate, opsProc, publicMutate, publicProc, readProc } from "../middleware/pipeline";
+import { adminProc, authedProc, merchantProc, mutate, opsProc, publicMutate, publicProc, readProc } from "../middleware/pipeline";
 import { requireRole } from "../middleware/auth";
 import { consumeToken } from "../middleware/rate-limit";
 import * as merchantsService from "../modules/merchants/service";
@@ -105,6 +105,28 @@ export const get = readProc
 export const options = readProc.handler(({ context }) =>
   merchantsService.merchantOptions(context.principal),
 );
+
+export const pickupRiders = merchantProc.handler(async ({ context }) => {
+  const merchantId = context.principal.merchantId;
+  if (!merchantId) return errors.forbidden("This merchant login is not linked to a merchant account.");
+  const record = await merchantsService.getMerchantScoped(merchantId, context.principal);
+  return identityService.listRiders(record.branchId);
+});
+
+export const setPickupRider = merchantProc
+  .input(z.object({ pickupRiderId: z.string().min(1).nullable() }))
+  .handler(async ({ input, context }) => {
+    const merchantId = context.principal.merchantId;
+    if (!merchantId) return errors.forbidden("This merchant login is not linked to a merchant account.");
+    const record = await merchantsService.getMerchantScoped(merchantId, context.principal);
+    await validatePickupRider(input.pickupRiderId, record.branchId);
+    return mutate(
+      context,
+      input,
+      { route: "merchants.setPickupRider", entity: "merchants_merchant", entityId: () => merchantId, action: "merchant.pickup_rider_changed" },
+      () => merchantsService.updateMerchant(merchantId, { pickupRiderId: input.pickupRiderId }, context.principal),
+    );
+  });
 
 export const create = adminProc
   .input(
@@ -215,6 +237,8 @@ export const merchants = {
   list,
   get,
   options,
+  pickupRiders,
+  setPickupRider,
   create,
   submitOnboardingRequest,
   riderEnrollMerchant,

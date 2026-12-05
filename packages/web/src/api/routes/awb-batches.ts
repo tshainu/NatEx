@@ -104,6 +104,12 @@ export const checkMany = merchantProc
     return awbBatchService.checkMerchantAwbs(merchantId, input.awbs);
   });
 
+export const merchantAllocations = merchantProc.handler(({ context }) => {
+  const merchantId = context.principal.merchantId;
+  if (!merchantId) return errors.forbidden("This merchant login is not linked to a merchant account.");
+  return awbBatchService.listMerchantAwbBatches(merchantId);
+});
+
 /** Live counter-form check; branch operators cannot probe another location's stock. */
 export const checkBranch = opsProc
   .input(z.object({
@@ -131,4 +137,4 @@ export const checkForMerchantBooking = opsProc
     return awbBatchService.checkMerchantAwb(input.merchantId, input.awb);
   });
 
-export const awbBatches = { list, plannedMerchantBatches, generate, assign, retire, labels, check, checkMany, checkBranch, checkForMerchantBooking };
+export const awbBatches = { list, plannedMerchantBatches, generate, assign, retire, labels, check, checkMany, merchantAllocations, checkBranch, checkForMerchantBooking };
