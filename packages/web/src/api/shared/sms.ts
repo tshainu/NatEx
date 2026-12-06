@@ -33,7 +33,7 @@ export interface SendSmsInput {
   /** Approved redacted copy used only for internal logging of sensitive onboarding credentials. */
   sensitiveLogBody?: string;
   /** OTP, POD, delivery updates, two fixed registration messages, or the fixed reschedule notice. */
-  purpose: "otp" | "pod" | "delivery_failure" | "arrival_notice" | "merchant_registration" | "reschedule";
+  purpose: "otp" | "pod" | "delivery_failure" | "arrival_notice" | "merchant_registration" | "reschedule" | "platform";
 }
 
 export interface SendSmsResult {
@@ -73,7 +73,7 @@ export function normaliseLkPhone(input: string): string {
 }
 
 export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
-  if (!["otp", "pod", "delivery_failure", "arrival_notice", "merchant_registration", "reschedule"].includes(input.purpose)) {
+  if (!["otp", "pod", "delivery_failure", "arrival_notice", "merchant_registration", "reschedule", "platform"].includes(input.purpose)) {
     throw new Error("Unsupported SMS purpose.");
   }
   const body = removeLeadingNatExPrefix(input.body);

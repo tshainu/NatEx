@@ -30,6 +30,7 @@ import { mfa } from "./routes/mfa";
 import { monitor } from "./routes/monitor";
 import { ndr } from "./routes/ndr";
 import { notifications } from "./routes/notifications";
+import { smsPlatform } from "./routes/sms-platform";
 import { parcels } from "./routes/parcels";
 import { ping } from "./routes/ping";
 import { rateCards } from "./routes/rate-cards";
@@ -77,6 +78,7 @@ export const router = {
   deliveryPerformance,
   ndr,
   notifications,
+  smsPlatform,
   cod: { ...cod, ...codReport },
   finance,
   freight,

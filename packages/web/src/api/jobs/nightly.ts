@@ -1,6 +1,7 @@
 import { hasScheduledInvariantRun, runBalanceInvariant } from "../modules/cod/service";
 import { colomboToday, TZ } from "../shared/time";
 import { closeStaleDays } from "../modules/rider-gps/service";
+import { processBirthdays } from "../modules/sms-platform/service";
 
 /**
  * Nightly balance-invariant schedule (PROJECT.md §8 "Checked nightly by a
@@ -50,6 +51,7 @@ export type NightlyOutcome =
 export async function nightlyTick(now: Date = new Date()): Promise<NightlyOutcome> {
   const runDate = colomboToday(now);
   await closeStaleDays(runDate);
+  await processBirthdays(runDate);
   if (g.__natexNightlyBusy) return { ran: false, runDate, reason: "busy" };
   if (colomboHour(now) < runHour()) return { ran: false, runDate, reason: "before-hour" };
   g.__natexNightlyBusy = true;

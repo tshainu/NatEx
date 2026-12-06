@@ -115,6 +115,7 @@ const ADMIN: PortalConfig = {
     { label: "Region Management", to: "/admin/regions" },
     { label: "Rate cards", to: "/admin/rate-cards" },
     { label: "Tracking Number & Label Management", to: "/admin/awb-batches" },
+    { label: "SMS Platform", to: "/admin/sms-platform" },
   ],
 };
 
@@ -133,6 +134,7 @@ const ULTIMATE_ADMIN: PortalConfig = {
     { label: "Tracking Number & Label Management", to: "/admin/awb-batches" },
     { label: "Settings", to: "/admin/settings" },
     { label: "Templates", to: "/admin/templates" },
+    { label: "SMS Platform", to: "/admin/sms-platform" },
     { label: "Audit log", to: "/admin/audit" },
     { label: "System monitor", to: "/admin/monitor" },
   ],

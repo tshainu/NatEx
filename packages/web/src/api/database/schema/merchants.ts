@@ -27,6 +27,8 @@ export const merchant = sqliteTable(
      * under. Pricing uses that family's active version, so publishing a new
      * version re-prices every merchant on it without touching this row.
      */
+    /** Optional MM-DD or YYYY-MM-DD birthday used only when birthday SMS is enabled. */
+    birthday: text("birthday"),
     rateCardId: text("rate_card_id"),
     codEnabled: integer("cod_enabled", { mode: "boolean" }).notNull().default(true),
     /** POD policy per merchant: signature | otp | photo (M3 enforces it; stored from M1). */

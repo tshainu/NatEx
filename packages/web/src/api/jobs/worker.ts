@@ -20,6 +20,7 @@ import * as alerts from "../modules/cod/alerts";
 import * as merchantsService from "../modules/merchants/service";
 import * as identityAdmin from "../modules/identity/admin";
 import * as awbBatchService from "../modules/parcels/awb-batches";
+import * as smsPlatformService from "../modules/sms-platform/service";
 
 /**
  * Outbox drain (PROJECT.md §4 — "every background job runs off the outbox
@@ -43,6 +44,21 @@ interface SmsSendPayload {
   purpose: "otp" | "pod" | "notification";
   parcelId?: string;
   awb?: string;
+}
+
+interface PlatformSmsPayload { recipientId: string; campaignId: string; phone: string; body: string }
+
+async function dispatchPlatformSms(payload: PlatformSmsPayload): Promise<void> {
+  if (!(await smsPlatformService.claimRecipient(payload.recipientId))) return;
+  if (process.env.NODE_ENV !== "production" || isSmsDisabled()) {
+    await smsPlatformService.completeRecipient(payload.recipientId, { state: "failed", reason: "SMS suppressed outside live production." });
+    return;
+  }
+  const result = await sendSms({ to: payload.phone, body: payload.body, purpose: "platform" });
+  await smsPlatformService.completeRecipient(payload.recipientId, result.state === "sent"
+    ? { state: "sent", smsLogId: result.logId }
+    : { state: "failed", smsLogId: result.logId, reason: result.raw.slice(0, 300) });
+  if (result.state === "failed") throw new Error(result.raw.slice(0, 300));
 }
 
 /** Drain legacy jobs safely and send only identifier-free POD messages. */
@@ -86,7 +102,7 @@ interface RescheduleSmsPayload {
 /** Fixed-purpose receiver notice; the payload cannot supply arbitrary SMS copy. */
 export async function dispatchRescheduleSms(
   payload: RescheduleSmsPayload,
-  sender: typeof sendSms = sendSms,
+  sender: (input: { to: string; body: string; purpose: "reschedule" }) => Promise<Awaited<ReturnType<typeof sendSms>>> = sendSms,
 ): Promise<void> {
   const expectedKeys = "ndrId,newDate,purpose,reason,scheduleKey,toPhone,trackingNumber";
   if (
@@ -298,6 +314,12 @@ async function handle(topic: string, payloadJson: string): Promise<void> {
       // Booking/status notifications and unsafe legacy POD bodies are drained,
       // never retried or sent. The gateway boundary repeats the same guard.
       await dispatchQueuedSms(p);
+      return;
+    }
+
+    case "sms_platform.send": {
+      const p = parse<PlatformSmsPayload>(payloadJson);
+      await dispatchPlatformSms(p);
       return;
     }
 
