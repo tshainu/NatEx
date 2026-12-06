@@ -10,9 +10,11 @@ const QUEUE_KEY = "natex:rider:gps:queue";
 const ACTIVE_KEY = "natex:rider:gps:active";
 const ACTIVE_OPEN_RIDE_KEY = "natex:rider:gps:open-ride";
 const OPEN_RIDE_QUEUE_KEY = "natex:rider:gps:open-ride:queue";
+const LAST_FIX_KEY = "natex:rider:gps:last-fix";
 
 type QueuedPoint = { clientPointId: string; capturedAt: string; latitude: number; longitude: number; accuracyMeters: number; speedMps: number };
 type QueuedOpenRidePoint = QueuedPoint & { rideId: string };
+export type LatestGpsStatus = Pick<QueuedPoint, "capturedAt" | "accuracyMeters" | "speedMps">;
 
 async function readQueue(): Promise<QueuedPoint[]> {
   try { return JSON.parse((await AsyncStorage.getItem(QUEUE_KEY)) ?? "[]") as QueuedPoint[]; } catch { return []; }
@@ -20,6 +22,8 @@ async function readQueue(): Promise<QueuedPoint[]> {
 async function appendLocations(locations: Location.LocationObject[]) {
   const current = await readQueue();
   const nextPoints = locations.map((location) => ({ clientPointId: randomUUID(), capturedAt: new Date(location.timestamp).toISOString(), latitude: location.coords.latitude, longitude: location.coords.longitude, accuracyMeters: location.coords.accuracy ?? 9999, speedMps: Math.max(0, location.coords.speed ?? 0) }));
+  const latest = nextPoints.at(-1);
+  if (latest) await AsyncStorage.setItem(LAST_FIX_KEY, JSON.stringify({ capturedAt: latest.capturedAt, accuracyMeters: latest.accuracyMeters, speedMps: latest.speedMps } satisfies LatestGpsStatus));
   const next = [...current, ...nextPoints];
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(next.slice(-2000)));
   const rideId = await AsyncStorage.getItem(ACTIVE_OPEN_RIDE_KEY);
@@ -50,10 +54,10 @@ export async function startRiderGps(): Promise<{ enabled: boolean; message?: str
       };
     }
     await AsyncStorage.setItem(ACTIVE_KEY, "1");
-    // Target roughly 30 points per kilometre. The native provider may still
+    // Target high-quality points with a maximum 5-second/10-metre cadence. The native provider may still
     // emit fewer points when the rider is stationary, signal is weak, or the
     // OS applies background power-saving; timeInterval remains the fallback.
-    await Location.startLocationUpdatesAsync(TASK, { accuracy: Location.Accuracy.Balanced, timeInterval: 30000, distanceInterval: 33, showsBackgroundLocationIndicator: true, foregroundService: { notificationTitle: "NatEx route tracking", notificationBody: "Your rider route is being recorded while clocked in." } });
+    await Location.startLocationUpdatesAsync(TASK, { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10, showsBackgroundLocationIndicator: true, foregroundService: { notificationTitle: "NatEx route tracking", notificationBody: "Your rider route is being recorded while clocked in." } });
     return { enabled: true };
   } catch {
     await AsyncStorage.removeItem(ACTIVE_KEY);
@@ -103,6 +107,10 @@ export async function flushOpenRideGps() {
   return result;
 }
 
+export async function getLatestGpsStatus(): Promise<LatestGpsStatus | null> {
+  try { return JSON.parse((await AsyncStorage.getItem(LAST_FIX_KEY)) ?? "null") as LatestGpsStatus | null; } catch { return null; }
+}
+
 export async function clearRiderGpsQueue() { await AsyncStorage.removeItem(QUEUE_KEY); }
 
 export async function currentRiderLocation(): Promise<{ latitude: number; longitude: number }> {
@@ -112,6 +120,8 @@ export async function currentRiderLocation(): Promise<{ latitude: number; longit
   // A recent cached fix makes Start/End responsive. The background task and
   // the server still reconcile the route from subsequent points.
   const cached = await Location.getLastKnownPositionAsync({ maxAge: 120_000, requiredAccuracy: 500 });
-  const location = cached ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+  const location = cached ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+  const status: LatestGpsStatus = { capturedAt: new Date(location.timestamp).toISOString(), accuracyMeters: location.coords.accuracy ?? 9999, speedMps: Math.max(0, location.coords.speed ?? 0) };
+  await AsyncStorage.setItem(LAST_FIX_KEY, JSON.stringify(status));
   return { latitude: location.coords.latitude, longitude: location.coords.longitude };
 }

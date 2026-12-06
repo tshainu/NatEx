@@ -8,7 +8,7 @@ import { prefixedId } from "../../shared/ulid";
 import { colomboToday } from "../../shared/time";
 import { operationsBranchScope } from "../identity/service";
 
-export const MAX_ACCURACY_METERS = 100;
+export const MAX_ACCURACY_METERS = 50;
 export const MAX_SPEED_MPS = 33;
 const RETENTION_DAYS = 90;
 

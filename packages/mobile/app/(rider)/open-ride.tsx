@@ -7,7 +7,7 @@ import { Panel } from "../../components/natex/card";
 import { Screen, ScreenHeader } from "../../components/natex/screen";
 import { Body, Label, Small, Title } from "../../components/natex/text";
 import { apiMessage, client, orpc } from "../../lib/api";
-import { currentRiderLocation, flushOpenRideGps, startOpenRideTracking, stopOpenRideTracking } from "../../lib/rider-gps";
+import { currentRiderLocation, flushOpenRideGps, getLatestGpsStatus, startOpenRideTracking, stopOpenRideTracking, type LatestGpsStatus } from "../../lib/rider-gps";
 import { useColors } from "../../hooks/use-colors";
 import { randomUUID } from "expo-crypto";
 
@@ -39,6 +39,7 @@ export default function OpenRideScreen() {
   const [endLocation, setEndLocation] = React.useState<{ latitude: number; longitude: number } | null>(null);
   const [distancePreview, setDistancePreview] = React.useState<number | null>(null);
   const [liveDistance, setLiveDistance] = React.useState<number | null>(null);
+  const [gpsStatus, setGpsStatus] = React.useState<LatestGpsStatus | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const current = useQuery(orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }));
@@ -121,8 +122,24 @@ export default function OpenRideScreen() {
     setLiveDistance(active.distanceMeters ?? 0);
   }, [active?.id, active?.distanceMeters, distancePreview]);
 
+  React.useEffect(() => {
+    if (!active) { setGpsStatus(null); return; }
+    let cancelled = false;
+    const refresh = async () => {
+      const status = await getLatestGpsStatus();
+      if (!cancelled) setGpsStatus(status);
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 2000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [active?.id]);
+
   const selectedEndReason = TEXT_REASONS.has(endReason as EndReason) ? endReasonDetails.trim() : endReason;
   const displayedKilometres = distancePreview ?? liveDistance ?? active?.distanceMeters ?? 0;
+  const gpsAgeSeconds = gpsStatus ? Math.max(0, (Date.now() - Date.parse(gpsStatus.capturedAt)) / 1000) : null;
+  const accuracyGood = gpsStatus != null && gpsStatus.accuracyMeters <= 50;
+  const gpsFresh = gpsAgeSeconds != null && gpsAgeSeconds <= 15;
+  const gpsStatusLabel = !gpsStatus ? "Waiting for GPS fix" : !gpsFresh ? "GPS update delayed" : accuracyGood ? "Good" : "Weak";
 
   return (
     <Screen>
@@ -144,6 +161,12 @@ export default function OpenRideScreen() {
           <Label color={colors.primary}>TRIP IN PROGRESS</Label>
           <Title color={colors.statusGood} style={styles.kilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title>
           <Small>Distance travelled</Small>
+          <View style={[styles.gpsStatus, { borderColor: accuracyGood && gpsFresh ? colors.statusGood : colors.statusWarn }]}>
+            <Body>GPS {gpsStatusLabel}</Body>
+            <Small>{gpsStatus ? `Accuracy ${Math.round(gpsStatus.accuracyMeters)} m · Speed ${(gpsStatus.speedMps * 3.6).toFixed(1)} km/h` : "Waiting for the first location fix..."}</Small>
+            {gpsStatus && !accuracyGood ? <Small color={colors.statusWarn}>Waiting for accuracy of 50 m or better.</Small> : null}
+            {gpsStatus && !gpsFresh ? <Small color={colors.statusWarn}>No fresh GPS point for over 15 seconds. Check location and battery settings.</Small> : null}
+          </View>
           {distancePreview == null ? (
             <Button title="End Trip" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.primaryButton} />
           ) : (
@@ -188,6 +211,7 @@ const styles = StyleSheet.create({
   tripState: { alignItems: "center", paddingTop: 28, paddingHorizontal: 20 },
   primaryButton: { width: "100%", marginTop: 14 },
   kilometres: { fontSize: 48, lineHeight: 56, letterSpacing: 1.5, marginTop: 18 },
+  gpsStatus: { width: "100%", borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 16, gap: 3 },
   saveSection: { width: "100%", marginTop: 34 },
   select: { minHeight: 52, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14, marginTop: 10 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,.55)", justifyContent: "flex-end" },
