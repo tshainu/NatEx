@@ -1,0 +1,16 @@
+# Keep the rider build archive focused on the mobile app and shared API types.
+node_modules/
+.expo/
+.git/
+mockups/
+packages/desktop/
+packages/web/src/web/
+packages/web/scripts/
+packages/web/public/
+packages/web/dist/
+packages/mobile/app/(transport)/book.tsx
+*.md
+TODO*
+RUNBOOK*
+plan*
+design*
