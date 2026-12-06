@@ -16,17 +16,20 @@ function titlesForSelectedRole(role: Role): string[] {
 
 describe("department navigation", () => {
   test("the selected HR role does not inherit secondary department menus", () => {
-    expect(titlesForSelectedRole("hr")).toEqual(["HR & Payroll"]);
+    expect(titlesForSelectedRole("hr")).toEqual(["HR & Payroll", "Administration"]);
     expect(titlesForSelectedRole("hr")).not.toContain("Operations");
     expect(titlesForSelectedRole("hr")).not.toContain("Transport");
-    expect(titlesForSelectedRole("hr")).not.toContain("Administration");
+    expect(paths(["hr"])).toContain("/admin/sms-platform");
+    expect(paths(["hr"])).not.toContain("/admin/users");
   });
 
   test("HR users receive one HR & Payroll menu", () => {
-    expect(groupTitles(["hr"])).toEqual(["HR & Payroll"]);
+    expect(groupTitles(["hr"])).toEqual(["HR & Payroll", "Administration"]);
     expect(paths(["hr"])).toContain("/hr/dashboard");
     expect(paths(["hr"])).toContain("/hr/payroll");
     expect(paths(["hr"])).not.toContain("/admin/users");
+    expect(mayVisit("hr", "/admin/sms-platform")).toBe(true);
+    expect(mayVisit("hr", "/admin/users")).toBe(false);
   });
 
   test("HR plus Administration receives all three department menus", () => {

@@ -199,6 +199,8 @@ const HR: PortalConfig = {
   ],
 };
 
+const HR_SMS_NAV: NavItem[] = [{ label: "SMS Platform", to: "/admin/sms-platform" }];
+
 const MERCHANT: PortalConfig = {
   portal: "merchant",
   name: "Merchant",
@@ -287,7 +289,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
       { title: "Field staff", items: FIELD.nav },
     ];
   }
-  if (role === "hr") return [{ title: "HR & Payroll", items: HR.nav }];
+  if (role === "hr") return [{ title: "HR & Payroll", items: HR.nav }, { title: "Administration", items: HR_SMS_NAV }];
   const config = portalFor(role);
   return [{ title: config.name, items: config.nav }];
 }
@@ -327,6 +329,7 @@ export function mayVisit(role: Role, path: string): boolean {
   }
   if (path.startsWith("/admin")) {
     if (role === "admin") return !ADMIN_ONLY_PATHS.some((prefix) => path.startsWith(prefix));
+    if (role === "hr") return path === "/admin/sms-platform";
     if (role === "regional_manager") return path === "/admin/regions";
     return false;
   }

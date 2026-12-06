@@ -17,13 +17,13 @@ export type PlatformCategory = "broadcast" | "festival" | "birthday";
 
 export async function getBalance() {
   const [row] = await db.select().from(smsPlatformBalance).where(eq(smsPlatformBalance.id, "main")).limit(1);
-  return row ?? { id: "main", balance: 0, updatedAt: null, updatedById: null };
+  return row ?? { id: "main", balance: 2000, updatedAt: null, updatedById: null };
 }
 
 export async function reload(amount: number, actor: Principal) {
   if (amount !== 2000) errors.badRequest("SMS balance reload is currently fixed at 2,000 SMS.");
   return db.transaction(async (tx) => {
-    await tx.insert(smsPlatformBalance).values({ id: "main", balance: 0 }).onConflictDoNothing();
+    await tx.insert(smsPlatformBalance).values({ id: "main", balance: 2000 }).onConflictDoNothing();
     const [current] = await tx.select().from(smsPlatformBalance).where(eq(smsPlatformBalance.id, "main"));
     const balance = current.balance + amount;
     await tx.update(smsPlatformBalance).set({ balance, updatedAt: new Date(), updatedById: actor.userId }).where(eq(smsPlatformBalance.id, "main"));
@@ -70,7 +70,7 @@ export async function createCampaign(input: { name: string; message: string; sou
   const recipients = [...new Map(input.recipients.map((r) => [cleanPhone(r.phone), r])).entries()].filter(([phone]) => phone).map(([phone, r]) => ({ phone: phone!, displayName: r.displayName ?? null }));
   if (!recipients.length) errors.badRequest("Select at least one valid recipient.");
   return db.transaction(async (tx) => {
-    await tx.insert(smsPlatformBalance).values({ id: "main", balance: 0 }).onConflictDoNothing();
+    await tx.insert(smsPlatformBalance).values({ id: "main", balance: 2000 }).onConflictDoNothing();
     const [current] = await tx.select().from(smsPlatformBalance).where(eq(smsPlatformBalance.id, "main"));
     if (current.balance < recipients.length) errors.conflict(`SMS balance is ${current.balance}; ${recipients.length} SMS are required.`);
     const remaining = current.balance - recipients.length;
@@ -99,7 +99,7 @@ export async function completeRecipient(recipientId: string, result: { state: "s
     await tx.update(smsPlatformRecipient).set({ state: result.state, smsLogId: result.smsLogId ?? null, reason: result.reason ?? null }).where(and(eq(smsPlatformRecipient.id, recipientId), eq(smsPlatformRecipient.state, "processing")));
     await tx.update(smsPlatformCampaign).set(result.state === "sent" ? { sentCount: sql`${smsPlatformCampaign.sentCount} + 1` } : { failedCount: sql`${smsPlatformCampaign.failedCount} + 1` }).where(eq(smsPlatformCampaign.id, row.campaignId));
     if (result.state === "failed") {
-      await tx.insert(smsPlatformBalance).values({ id: "main", balance: 0 }).onConflictDoNothing();
+      await tx.insert(smsPlatformBalance).values({ id: "main", balance: 2000 }).onConflictDoNothing();
       const [balance] = await tx.select().from(smsPlatformBalance).where(eq(smsPlatformBalance.id, "main"));
       const restored = balance.balance + 1;
       await tx.update(smsPlatformBalance).set({ balance: restored, updatedAt: new Date() }).where(eq(smsPlatformBalance.id, "main"));

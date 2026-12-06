@@ -53,6 +53,7 @@ export const regionalReadProc = authedProc.use(requireRole("ops", "admin", "fina
  */
 export const transportProc = authedProc.use(requireRole("transport", "ops", "admin", "gom"));
 export const adminProc = authedProc.use(requireRole("admin", "gom", "super_admin", "nos_admin"));
+export const smsPlatformProc = authedProc.use(requireRole("hr", "admin", "gom", "super_admin", "nos_admin"));
 /** Company dashboard and system-control surfaces are restricted to roles created in the backend. */
 export const ultimateAdminProc = authedProc.use(requireRole("super_admin", "nos_admin"));
 export const merchantProc = authedProc.use(requireRole("merchant"));
