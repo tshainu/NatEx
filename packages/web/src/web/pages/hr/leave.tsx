@@ -47,7 +47,7 @@ export default function HrLeave() {
   };
   const create = useMutation({ ...orpc.hr.createLeaveRequest.mutationOptions(), onSuccess: () => { setNote("Leave request was recorded and is awaiting a decision."); setReason(""); refresh(); } });
   const cancel = useMutation({ ...orpc.hr.cancelLeaveRequest.mutationOptions(), onSuccess: () => { setNote("Leave request cancelled."); refresh(); } });
-  const decide = useMutation({ ...orpc.hr.decideLeaveRequest.mutationOptions(), onSuccess: (row) => { setNote(`Leave request ${row.status}.`); setReviewEmployeeId(null); setReviewRequestId(null); setReviewDecisionNote(""); refresh(); } });
+  const decide = useMutation({ ...orpc.hr.decideLeaveRequest.mutationOptions(), onSuccess: (row) => { setNote(`Leave request ${row.status}.`); setReviewEmployeeId(null); setReviewRequestId(null); setReviewDecisionNote(""); }, onSettled: refresh });
   const saveType = useMutation({ ...orpc.hr.saveLeaveType.mutationOptions(), onSuccess: () => { setNote("Leave policy was updated."); refresh(); } });
   const adjust = useMutation({ ...orpc.hr.adjustLeaveBalance.mutationOptions(), onSuccess: () => { setNote("Opening/carry-over balance adjustment was added to the audit trail."); setAdjustHalfDays(""); setAdjustReason(""); refresh(); } });
 

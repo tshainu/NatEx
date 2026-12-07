@@ -28,7 +28,7 @@ export default function HrApprovals() {
     void queryClient.invalidateQueries({ queryKey: orpc.hr.leaveRequests.key() });
   };
   const attendanceDecision = useMutation({ ...orpc.hr.decideAttendance.mutationOptions(), onSuccess: (result) => { setNotice(`${result.updated} attendance approval(s) updated.`); setSelectedAttendance([]); refresh(); } });
-  const leaveDecision = useMutation({ ...orpc.hr.decideLeaveRequest.mutationOptions(), onSuccess: () => { setNotice("Leave decision recorded."); refresh(); } });
+  const leaveDecision = useMutation({ ...orpc.hr.decideLeaveRequest.mutationOptions(), onSuccess: () => { setNotice("Leave decision recorded."); }, onSettled: refresh });
   const error = attendance.error ?? leave.error ?? attendanceDecision.error ?? leaveDecision.error;
   const toggleAllAttendance = (checked: boolean) => setSelectedAttendance(checked ? attendanceIds : []);
   React.useEffect(() => { setSelectedAttendance([]); }, [from, to, branchId]);

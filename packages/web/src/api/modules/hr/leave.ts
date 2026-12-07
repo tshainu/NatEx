@@ -242,7 +242,9 @@ export async function decideLeaveRequest(input: { requestId: string; decision: "
   if (!type) errors.notFound("Leave type");
   if (input.decision === "approved" && type!.paid) {
     const balance = await leaveBalance(request!.employeeId, request!.leaveTypeId, Number(request!.startsOn.slice(0, 4)));
-    if (request!.halfDays > balance.availableHalfDays) errors.conflict("The available paid-leave balance changed. Adjust the balance before approving this request.");
+    if (request!.halfDays > balance.availableHalfDays) {
+      errors.conflict(`Cannot approve: this request needs ${request!.halfDays / 2} day(s), but only ${Math.max(0, balance.availableHalfDays) / 2} day(s) remain for ${type!.name}. Adjust the employee's balance, then retry.`);
+    }
   }
   const [row] = await db.update(hrLeaveRequest).set({
     status: input.decision,
