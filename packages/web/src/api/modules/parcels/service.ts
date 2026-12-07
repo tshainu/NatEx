@@ -1783,7 +1783,7 @@ export async function returnOutForDeliveryToHub(
   actor: Principal,
 ): Promise<TransitionResult> {
   if (input.reason.trim().length < 10) errors.badRequest("A physical verification reason is required (at least 10 characters).");
-  if (!["transport", "ops", "admin", "gom"].includes(actor.role)) {
+  if (!["transport", "ops", "admin", "gom", "super_admin", "nos_admin"].includes(actor.role)) {
     errors.forbidden("Only a hub manager or operations supervisor may return a dispatched parcel to a hub.");
   }
   const row = (await getParcelByAwb(input.awbOrId)) ?? (await getParcelById(input.awbOrId));
