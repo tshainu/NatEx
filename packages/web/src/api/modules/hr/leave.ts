@@ -240,16 +240,21 @@ export async function decideLeaveRequest(input: { requestId: string; decision: "
   if (request!.status !== "pending") errors.conflict(`Only pending leave can be decided; this request is ${request!.status}.`);
   const [type] = await db.select().from(hrLeaveType).where(eq(hrLeaveType.id, request!.leaveTypeId));
   if (!type) errors.notFound("Leave type");
+  let decisionNote = input.note.trim();
   if (input.decision === "approved" && type!.paid) {
     const balance = await leaveBalance(request!.employeeId, request!.leaveTypeId, Number(request!.startsOn.slice(0, 4)));
-    if (request!.halfDays > balance.availableHalfDays) {
+    const canOverrideBalance = actor.roles.some((role) => ["hr", "admin", "gom"].includes(role));
+    if (request!.halfDays > balance.availableHalfDays && !canOverrideBalance) {
       errors.conflict(`Cannot approve: this request needs ${request!.halfDays / 2} day(s), but only ${Math.max(0, balance.availableHalfDays) / 2} day(s) remain for ${type!.name}. Adjust the employee's balance, then retry.`);
+    }
+    if (request!.halfDays > balance.availableHalfDays && canOverrideBalance) {
+      decisionNote = `${decisionNote} [HR balance override: requested ${request!.halfDays / 2} day(s); available ${Math.max(0, balance.availableHalfDays) / 2} day(s).]`;
     }
   }
   const [row] = await db.update(hrLeaveRequest).set({
     status: input.decision,
     decidedBy: actor.userId,
-    decisionNote: input.note.trim(),
+    decisionNote,
     decidedAt: new Date(),
   }).where(eq(hrLeaveRequest.id, input.requestId)).returning();
   return row!;
