@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../database";
 import { smsLog } from "../database/schema/shared";
 import { prefixedId } from "./ulid";
+import { refundSmsCredits, reserveSmsCredits } from "../modules/sms-platform/balance";
 import {
   assertArrivalNoticeSms,
   assertRescheduleSms,
@@ -107,6 +108,11 @@ export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
   const senderId = NATEX_SMS_SENDER_ID;
   const to = normaliseLkPhone(input.to);
 
+  // Manual SMS Platform campaigns reserve credits atomically before queueing.
+  // Every other live gateway send (delivery, onboarding, OTP, POD, reschedule)
+  // reserves here so automated messages cannot bypass the platform balance.
+  const chargePlatformBalance = input.purpose !== "platform" && process.env.NODE_ENV === "production" && !isSmsDisabled() && Boolean(url);
+
   const logId = prefixedId("sms");
   await db.insert(smsLog).values({
     id: logId,
@@ -116,6 +122,16 @@ export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
     purpose: input.purpose,
     state: "queued",
   });
+
+  if (chargePlatformBalance) {
+    try {
+      await reserveSmsCredits(1, null, `Automated SMS — ${input.purpose}`);
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : String(error);
+      await db.update(smsLog).set({ state: "failed", rawResponse: raw.slice(0, 4000), updatedAt: new Date() }).where(eq(smsLog.id, logId));
+      throw error;
+    }
+  }
 
   if (isSmsDisabled()) {
     const raw = "SMS sending is disabled by configuration.";
@@ -153,6 +169,7 @@ export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
         .update(smsLog)
         .set({ state: "failed", rawResponse: raw, updatedAt: new Date() })
         .where(eq(smsLog.id, logId));
+      if (chargePlatformBalance) await refundSmsCredits(1, null, `Refund rejected automated SMS — ${input.purpose}`);
       return { logId, state: "failed", gatewayRef: null, raw };
     }
     target.searchParams.set("phone_no", gatewayTo);
@@ -175,6 +192,9 @@ export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
       .update(smsLog)
       .set({ state, gatewayRef: ref, rawResponse: raw.slice(0, 4000), updatedAt: new Date() })
       .where(eq(smsLog.id, logId));
+    if (chargePlatformBalance && state === "failed") {
+      await refundSmsCredits(1, null, `Refund failed automated SMS — ${input.purpose}`);
+    }
     return { logId, state, gatewayRef: ref, raw };
   } catch (err) {
     raw = input.purpose === "merchant_registration"
@@ -184,6 +204,9 @@ export async function sendSms(input: SendSmsInput): Promise<SendSmsResult> {
       .update(smsLog)
       .set({ state: "failed", rawResponse: raw.slice(0, 4000), updatedAt: new Date() })
       .where(eq(smsLog.id, logId));
+    if (chargePlatformBalance) {
+      await refundSmsCredits(1, null, `Refund failed automated SMS — ${input.purpose}`);
+    }
     return { logId, state: "failed", gatewayRef: null, raw };
   }
 }
