@@ -149,6 +149,7 @@ export default function VehicleRunningReport() {
     [filteredRows],
   );
   const totalHours = summary.reduce((total, row) => total + row.seconds, 0) / 3600;
+  const totalKm = summary.reduce((total, row) => total + row.km, 0);
 
   return (
     <Page
@@ -207,20 +208,26 @@ export default function VehicleRunningReport() {
         </div>
       </Card>
 
-      <section className="grid gap-3 sm:grid-cols-3">
-        <Card>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="border-sky-300/80 dark:border-sky-700/80">
           <p className="text-[12px] text-muted-foreground">Riders tracked</p>
           <p className="mt-2 font-mono text-2xl font-semibold">
             {report.isPending ? "—" : summary.length}
           </p>
         </Card>
-        <Card>
+        <Card className="border-violet-300/80 dark:border-violet-700/80">
           <p className="text-[12px] text-muted-foreground">Running time in month</p>
           <p className="mt-2 font-mono text-2xl font-semibold">
             {report.isPending ? "—" : formatDuration(totalHours * 3600)}
           </p>
         </Card>
-        <Card>
+        <Card className="border-emerald-300/80 dark:border-emerald-700/80">
+          <p className="text-[12px] text-muted-foreground">Distance ran in selected period</p>
+          <p className="mt-2 font-mono text-2xl font-semibold">
+            {report.isPending ? "—" : `${totalKm.toFixed(2)} km`}
+          </p>
+        </Card>
+        <Card className="border-amber-300/80 dark:border-amber-700/80">
           <p className="text-[12px] text-muted-foreground">Selected period</p>
           <p className="mt-2 font-mono text-2xl font-semibold">{month}</p>
         </Card>
