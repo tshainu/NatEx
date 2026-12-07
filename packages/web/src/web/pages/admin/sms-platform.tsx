@@ -17,14 +17,7 @@ export default function SmsPlatform() {
   const [tab, setTab] = React.useState<Tab>("Overview");
   const balance = useQuery(orpc.smsPlatform.balance.queryOptions({ input: {} }));
   const availableBalance = balance.data?.balance ?? 2000;
-  return <Page title="SMS Platform" description="Controlled SMS campaigns, templates, audience rules, birthday automation and delivery monitoring.">
-    <div className="relative flex items-center justify-between gap-4 rounded-lg border border-brand/40 bg-brand/10 p-4">
-      <p className="max-w-xl text-[12px] text-muted-foreground">Campaign credits are reserved before queueing. Failed or suppressed sends are refunded automatically.</p>
-      <div className="shrink-0 rounded-md border border-brand/50 bg-brand px-4 py-2 text-right text-brand-foreground shadow-sm">
-        <p className="text-[10px] font-semibold uppercase tracking-wider">Available SMS</p>
-        <p className="font-display text-xl font-bold leading-tight">{availableBalance.toLocaleString()}</p>
-      </div>
-    </div>
+  return <Page title="SMS Platform" description="Controlled SMS campaigns, templates, audience rules, birthday automation and delivery monitoring." actions={<div className="flex items-center gap-1.5 rounded-md border border-brand/40 bg-brand/10 px-2.5 py-1.5 text-right"><span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Balance</span><span className="font-display text-sm font-semibold text-foreground">{availableBalance.toLocaleString()} SMS</span></div>}>
     <div className="flex flex-wrap gap-2 border-b border-border pb-2">{TABS.map((item) => <button key={item} type="button" onClick={() => setTab(item)} className={`rounded-md px-3 py-2 text-[13px] font-medium ${tab === item ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}>{item}</button>)}</div>
     {tab === "Overview" ? <Overview /> : null}
     {tab === "Compose" ? <Compose balance={availableBalance} /> : null}
