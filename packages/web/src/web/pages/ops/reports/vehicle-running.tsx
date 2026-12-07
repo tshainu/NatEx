@@ -73,11 +73,19 @@ export default function VehicleRunningReport() {
   const [riderId, setRiderId] = React.useState("");
   const bounds = React.useMemo(() => monthBounds(month), [month]);
   const report = useQuery(orpc.riderGps.report.queryOptions({ input: bounds }));
+  const branches = useQuery(orpc.identity.listBranches.queryOptions());
   const rows = (report.data ?? []) as ReportRow[];
 
-  const branches = React.useMemo(
-    () => [...new Set(rows.map((row) => row.branchId))].sort(),
-    [rows],
+  const branchNameById = React.useMemo(
+    () => new Map((branches.data ?? []).map((branch) => [branch.id, branch.name])),
+    [branches.data],
+  );
+  const branchOptions = React.useMemo(
+    () =>
+      [...new Set(rows.map((row) => row.branchId))].sort((a, b) =>
+        (branchNameById.get(a) ?? a).localeCompare(branchNameById.get(b) ?? b),
+      ),
+    [rows, branchNameById],
   );
   const riders = React.useMemo(() => {
     const seen = new Map<string, string>();
@@ -178,9 +186,9 @@ export default function VehicleRunningReport() {
             Branch
             <Select value={branchId} onChange={(event) => setBranchId(event.target.value)}>
               <option value="">All authorized branches</option>
-              {branches.map((id) => (
+              {branchOptions.map((id) => (
                 <option key={id} value={id}>
-                  {id}
+                  {branchNameById.get(id) ?? id}
                 </option>
               ))}
             </Select>
@@ -267,7 +275,7 @@ export default function VehicleRunningReport() {
                       </span>
                     </button>
                   </td>
-                  <td className="p-2 font-mono">{row.branchId}</td>
+                  <td className="p-2">{branchNameById.get(row.branchId) ?? row.branchId}</td>
                   <td className="p-2">{row.days}</td>
                   <td className="p-2 font-mono font-semibold">{formatDuration(row.seconds)}</td>
                   <td className="p-2 font-mono">{row.km.toFixed(2)} km</td>
