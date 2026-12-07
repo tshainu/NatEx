@@ -243,12 +243,32 @@ export async function decideLeaveRequest(input: { requestId: string; decision: "
   let decisionNote = input.note.trim();
   if (input.decision === "approved" && type!.paid) {
     const balance = await leaveBalance(request!.employeeId, request!.leaveTypeId, Number(request!.startsOn.slice(0, 4)));
-    const canOverrideBalance = actor.roles.some((role) => ["hr", "admin", "gom"].includes(role));
-    if (request!.halfDays > balance.availableHalfDays && !canOverrideBalance) {
-      errors.conflict(`Cannot approve: this request needs ${request!.halfDays / 2} day(s), but only ${Math.max(0, balance.availableHalfDays) / 2} day(s) remain for ${type!.name}. Adjust the employee's balance, then retry.`);
+    let balanceForApproval = balance;
+    if (type!.code === "HALF_DAY" && request!.halfDays > balance.availableHalfDays) {
+      const [annualType] = await db.select().from(hrLeaveType).where(and(eq(hrLeaveType.code, "ANNUAL"), eq(hrLeaveType.active, true)));
+      if (annualType) {
+        const annualBalance = await leaveBalance(request!.employeeId, annualType.id, Number(request!.startsOn.slice(0, 4)));
+        if (request!.halfDays <= annualBalance.availableHalfDays) {
+          await db.insert(hrLeaveAdjustment).values({
+            id: prefixedId("hla"),
+            employeeId: request!.employeeId,
+            leaveTypeId: annualType.id,
+            leaveYear: Number(request!.startsOn.slice(0, 4)),
+            halfDaysDelta: -request!.halfDays,
+            reason: `Automatic Annual leave deduction for Half-day request ${request!.id}`,
+            createdBy: actor.userId,
+          });
+          balanceForApproval = annualBalance;
+          decisionNote = `${decisionNote} [Half-day balance unavailable; deducted ${request!.halfDays / 2} day(s) from Annual leave.]`;
+        }
+      }
     }
-    if (request!.halfDays > balance.availableHalfDays && canOverrideBalance) {
-      decisionNote = `${decisionNote} [HR balance override: requested ${request!.halfDays / 2} day(s); available ${Math.max(0, balance.availableHalfDays) / 2} day(s).]`;
+    const canOverrideBalance = actor.roles.some((role) => ["hr", "admin", "gom"].includes(role));
+    if (request!.halfDays > balanceForApproval.availableHalfDays && !canOverrideBalance) {
+      errors.conflict(`Cannot approve: this request needs ${request!.halfDays / 2} day(s), but only ${Math.max(0, balanceForApproval.availableHalfDays) / 2} day(s) remain for ${type!.name} or Annual leave. Adjust the employee's balance, then retry.`);
+    }
+    if (request!.halfDays > balanceForApproval.availableHalfDays && canOverrideBalance) {
+      decisionNote = `${decisionNote} [HR balance override: requested ${request!.halfDays / 2} day(s); available ${Math.max(0, balanceForApproval.availableHalfDays) / 2} day(s).]`;
     }
   }
   const [row] = await db.update(hrLeaveRequest).set({
