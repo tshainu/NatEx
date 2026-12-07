@@ -55,6 +55,7 @@ type ReportRow = {
   riderName: string;
   employeeCode: string;
   branchId: string;
+  branchName: string;
   day: {
     id: string;
     workDate: string;
@@ -73,12 +74,11 @@ export default function VehicleRunningReport() {
   const [riderId, setRiderId] = React.useState("");
   const bounds = React.useMemo(() => monthBounds(month), [month]);
   const report = useQuery(orpc.riderGps.report.queryOptions({ input: bounds }));
-  const branches = useQuery(orpc.identity.listBranches.queryOptions());
   const rows = (report.data ?? []) as ReportRow[];
 
   const branchNameById = React.useMemo(
-    () => new Map((branches.data ?? []).map((branch) => [branch.id, branch.name])),
-    [branches.data],
+    () => new Map(rows.map((row) => [row.branchId, row.branchName])),
+    [rows],
   );
   const branchOptions = React.useMemo(
     () =>
@@ -115,6 +115,7 @@ export default function VehicleRunningReport() {
         riderName: string;
         employeeCode: string;
         branchId: string;
+        branchName: string;
         seconds: number;
         days: number;
         km: number;
@@ -126,6 +127,7 @@ export default function VehicleRunningReport() {
         riderName: row.riderName,
         employeeCode: row.employeeCode,
         branchId: row.branchId,
+        branchName: row.branchName,
         seconds: 0,
         days: 0,
         km: 0,
@@ -275,7 +277,7 @@ export default function VehicleRunningReport() {
                       </span>
                     </button>
                   </td>
-                  <td className="p-2">{branchNameById.get(row.branchId) ?? row.branchId}</td>
+                  <td className="p-2">{row.branchName}</td>
                   <td className="p-2">{row.days}</td>
                   <td className="p-2 font-mono font-semibold">{formatDuration(row.seconds)}</td>
                   <td className="p-2 font-mono">{row.km.toFixed(2)} km</td>

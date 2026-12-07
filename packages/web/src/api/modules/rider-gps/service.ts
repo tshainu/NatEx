@@ -6,7 +6,7 @@ import type { Principal } from "../../shared/auth";
 import { errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { colomboToday } from "../../shared/time";
-import { operationsBranchScope } from "../identity/service";
+import { getBranch, operationsBranchScope } from "../identity/service";
 
 export const MAX_ACCURACY_METERS = 50;
 export const MAX_SPEED_MPS = 33;
@@ -118,6 +118,11 @@ export async function report(input: { from: string; to: string; riderId?: string
   const rows = await db.select({ day: riderGpsDay, employee: hrEmployee }).from(riderGpsDay).innerJoin(hrEmployee, eq(hrEmployee.identityUserId, riderGpsDay.riderId)).where(and(gte(riderGpsDay.workDate, input.from), lte(riderGpsDay.workDate, input.to))).orderBy(desc(riderGpsDay.workDate), desc(riderGpsDay.clockInAt));
   const branchIds = principal.role === "ops" && principal.branchId ? await operationsBranchScope(principal.branchId) : null;
   const scoped = rows.filter(({ day, employee }) => (!input.riderId || day.riderId === input.riderId) && (!input.branchId || employee.branchId === input.branchId) && (canViewAll(principal) || principal.role === "ops" && branchIds?.includes(employee.branchId) || day.riderId === principal.userId));
-  const result = await Promise.all(scoped.map(async ({ day, employee }) => ({ day, riderId: day.riderId, riderName: employee.fullName, employeeCode: employee.employeeCode, branchId: employee.branchId, points: (await db.select().from(riderGpsPoint).where(and(eq(riderGpsPoint.dayId, day.id), eq(riderGpsPoint.accepted, true))).orderBy(asc(riderGpsPoint.capturedAt))).map((point) => ({ latitude: point.latitudeE6 / 1e6, longitude: point.longitudeE6 / 1e6, capturedAt: point.capturedAt, accuracyMeters: point.accuracyMeters })) })));
+  const branchNameById = new Map(
+    await Promise.all(
+      [...new Set(scoped.map(({ employee }) => employee.branchId))].map(async (branchId) => [branchId, (await getBranch(branchId))?.name ?? branchId] as const),
+    ),
+  );
+  const result = await Promise.all(scoped.map(async ({ day, employee }) => ({ day, riderId: day.riderId, riderName: employee.fullName, employeeCode: employee.employeeCode, branchId: employee.branchId, branchName: branchNameById.get(employee.branchId) ?? employee.branchId, points: (await db.select().from(riderGpsPoint).where(and(eq(riderGpsPoint.dayId, day.id), eq(riderGpsPoint.accepted, true))).orderBy(asc(riderGpsPoint.capturedAt))).map((point) => ({ latitude: point.latitudeE6 / 1e6, longitude: point.longitudeE6 / 1e6, capturedAt: point.capturedAt, accuracyMeters: point.accuracyMeters })) })));
   return result;
 }
