@@ -1772,6 +1772,58 @@ export async function transitionParcel(
   return result;
 }
 
+/** Return a dispatched stop only after a hub operator physically verifies it. */
+export async function returnOutForDeliveryToHub(
+  input: {
+    awbOrId: string;
+    targetStatus: "AtOriginHub" | "AtDestHub";
+    runsheetCode: string;
+    reason: string;
+  },
+  actor: Principal,
+): Promise<TransitionResult> {
+  if (input.reason.trim().length < 10) errors.badRequest("A physical verification reason is required (at least 10 characters).");
+  if (!["transport", "ops", "admin", "gom"].includes(actor.role)) {
+    errors.forbidden("Only a hub manager or operations supervisor may return a dispatched parcel to a hub.");
+  }
+  const row = (await getParcelByAwb(input.awbOrId)) ?? (await getParcelById(input.awbOrId));
+  if (!row) errors.notFound(`Parcel ${input.awbOrId}`);
+  await assertVisible(row!, actor);
+  const [lastEvent] = await db.select().from(parcelEvent)
+    .where(eq(parcelEvent.parcelId, row!.id)).orderBy(desc(parcelEvent.ts)).limit(1);
+  if (row!.status !== "OutForDelivery") {
+    errors.conflict(`${row!.awb} is ${row!.status}; only an OutForDelivery stop can be returned.`);
+  }
+  if (lastEvent?.fromStatus !== input.targetStatus) {
+    errors.conflict(`${row!.awb} was dispatched from ${lastEvent?.fromStatus ?? "an unknown hub state"}; confirm that previous hub state instead.`, {
+      previousStatus: lastEvent?.fromStatus ?? null,
+      requestedStatus: input.targetStatus,
+    });
+  }
+
+  const result = await db.transaction(async (tx): Promise<TransitionResult> => {
+    const [latest] = await tx.select().from(parcel).where(eq(parcel.id, row!.id)).limit(1);
+    if (!latest) errors.notFound(`Parcel ${input.awbOrId}`);
+    if (latest!.status !== "OutForDelivery") errors.conflict(`${row!.awb} changed state; refresh and retry.`);
+    const [updated] = await tx.update(parcel).set({ status: input.targetStatus, updatedAt: new Date() })
+      .where(and(eq(parcel.id, row!.id), eq(parcel.status, "OutForDelivery"))).returning();
+    if (!updated) errors.conflict(`${row!.awb} changed state; refresh and retry.`);
+    const event = await appendParcelEvent({
+      parcelId: row!.id,
+      fromStatus: "OutForDelivery",
+      toStatus: input.targetStatus,
+      actor,
+      notes: `Returned from runsheet ${input.runsheetCode} after physical hub verification: ${input.reason.trim()}`,
+    }, tx);
+    return { parcel: updated!, event, deduped: false };
+  });
+  await enqueue("parcel.status_changed", {
+    parcelId: row!.id, awb: row!.awb, from: "OutForDelivery", to: input.targetStatus,
+    consigneePhone: row!.consigneePhone,
+  });
+  return result;
+}
+
 /** Used by the collection module's handover: many parcels, one transition. */
 export async function transitionMany(
   awbOrIds: string[],

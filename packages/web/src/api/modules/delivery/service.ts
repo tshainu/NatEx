@@ -27,6 +27,7 @@ import {
   incrementDeliveryAttempts,
   parcelsAwaiting,
   resolveAwbs,
+  returnOutForDeliveryToHub,
   transitionParcel,
   type ParcelRow,
 } from "../parcels/service";
@@ -206,6 +207,7 @@ function runsheetFilters(
 }
 
 export async function listRunsheets(scope: Principal, input: ListRunsheetsInput = {}) {
+  await reconcileCompletedRunsheets();
   const filters = runsheetFilters(scope, input);
   return db
     .select()
@@ -223,6 +225,7 @@ export async function pageRunsheets(
   scope: Principal,
   input: Omit<ListRunsheetsInput, "limit"> & { search?: string; page: number; pageSize: number },
 ) {
+  await reconcileCompletedRunsheets();
   const filters = runsheetFilters(scope, input);
   const where = filters.length > 0 ? and(...filters) : undefined;
   const pageSize = Math.min(Math.max(input.pageSize, 1), 100);
@@ -1192,6 +1195,35 @@ export async function removeFromRunsheet(
   return { runsheet: updated!, removed: true };
 }
 
+export async function returnDispatchedStopToHub(
+  input: { runsheetId: string; awb: string; targetStatus: "AtOriginHub" | "AtDestHub"; reason: string },
+  actor: Principal,
+): Promise<{ runsheet: RunsheetRow; returned: true; parcelStatus: string }> {
+  const sheet = await getRunsheet(input.runsheetId);
+  if (!sheet) errors.notFound(`Runsheet ${input.runsheetId}`);
+  assertRunsheetVisible(sheet!, actor);
+  if (sheet!.status !== "dispatched") errors.conflict(`Runsheet ${sheet!.code} is not dispatched.`);
+  if (input.reason.trim().length < 10) errors.badRequest("Explain the physical hub verification (at least 10 characters).");
+  const [item] = await db.select().from(runsheetItem).where(and(
+    eq(runsheetItem.runsheetId, sheet!.id), eq(runsheetItem.awb, input.awb),
+  )).limit(1);
+  if (!item) errors.notFound(`${input.awb} on runsheet ${sheet!.code}`);
+  if (item!.state !== "pending") errors.conflict(`${input.awb} is already ${item!.state} and cannot be returned.`);
+  const returned = await returnOutForDeliveryToHub({
+    awbOrId: item!.awb, targetStatus: input.targetStatus, runsheetCode: sheet!.code, reason: input.reason,
+  }, actor);
+  const [updatedItem] = await db.update(runsheetItem).set({ state: "removed" })
+    .where(and(eq(runsheetItem.id, item!.id), eq(runsheetItem.state, "pending"))).returning();
+  if (!updatedItem) errors.conflict(`${input.awb} was changed concurrently; refresh and retry.`);
+  const [updated] = await db.update(runsheet).set({
+    plannedCount: Math.max(0, sheet!.plannedCount - 1),
+    codExpectedCents: Math.max(0, sheet!.codExpectedCents - item!.codAmountCents),
+    freightExpectedCents: Math.max(0, sheet!.freightExpectedCents - item!.freightAmountCents),
+    optimisedAt: null,
+  }).where(eq(runsheet.id, sheet!.id)).returning();
+  return { runsheet: updated!, returned: true, parcelStatus: returned.parcel.status };
+}
+
 // ------------------------------------------------------- route-order (§10 M3)
 
 export interface OptimiseResult {
@@ -1844,7 +1876,7 @@ export interface RecordDeliveryResult {
 }
 
 /** Close only a fully successful run; failed stops remain visibly partial for Ops. */
-async function autoCloseFullyDeliveredRunsheet(executor: DbTransaction, runsheetId: string): Promise<void> {
+async function autoCloseFullyDeliveredRunsheet(executor: DbTransaction | typeof db, runsheetId: string): Promise<void> {
   const [sheet] = await executor
     .select()
     .from(runsheet)
@@ -1862,6 +1894,19 @@ async function autoCloseFullyDeliveredRunsheet(executor: DbTransaction, runsheet
     .update(runsheet)
     .set({ status: "closed", closedAt: new Date() })
     .where(and(eq(runsheet.id, runsheetId), eq(runsheet.status, "dispatched")));
+}
+
+/** Close successful runs completed before the delivery hook was deployed. */
+async function reconcileCompletedRunsheets(): Promise<void> {
+  const candidates = await db.select({ id: runsheet.id }).from(runsheet).where(and(
+    eq(runsheet.status, "dispatched"),
+    gt(runsheet.plannedCount, 0),
+    sql`${runsheet.failedCount} = 0`,
+    sql`${runsheet.deliveredCount} >= ${runsheet.plannedCount}`,
+  )).limit(100);
+  for (const candidate of candidates) {
+    await db.transaction((tx) => autoCloseFullyDeliveredRunsheet(tx, candidate.id));
+  }
 }
 
 /**

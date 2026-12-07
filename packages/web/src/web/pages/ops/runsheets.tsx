@@ -30,6 +30,7 @@ import {
   useRunsheetPage,
   useRiderOpenRunsheets,
   useRunsheetRemove,
+  useRunsheetReturnToHub,
   type DeliveryOut,
   type RunsheetStatus,
 } from "@/queries/delivery";
@@ -410,7 +411,7 @@ function RunsheetDrawer({
 
   const [error, setError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<string | null>(null);
-  const [confirm, setConfirm] = React.useState<null | "dispatch" | "close" | "cancel" | { remove: string }>(null);
+  const [confirm, setConfirm] = React.useState<null | "dispatch" | "close" | "cancel" | { remove: string } | { returnToHub: string }>(null);
   const [awbText, setAwbText] = React.useState("");
   const [addLines, setAddLines] = React.useState<DeliveryOut<"runsheetAdd">["lines"]>([]);
   const [dispatchReview, setDispatchReview] = React.useState<DeliveryOut<"runsheetDispatchReview"> | null>(null);
@@ -419,6 +420,9 @@ function RunsheetDrawer({
   const [force, setForce] = React.useState(false);
   const [closeNotes, setCloseNotes] = React.useState("");
   const [cancelReason, setCancelReason] = React.useState("");
+  const [returnTargetStatus, setReturnTargetStatus] = React.useState<"AtOriginHub" | "AtDestHub">("AtDestHub");
+  const [returnReason, setReturnReason] = React.useState("");
+  const [physicalVerified, setPhysicalVerified] = React.useState(false);
   // Frozen when the confirm opens: the refetch after a force-close empties the
   // pending list while the dialog is still fading out, and the title must not
   // flip under the user (or a screen reader) mid-animation.
@@ -436,6 +440,9 @@ function RunsheetDrawer({
     setForce(false);
     setCloseNotes("");
     setCancelReason("");
+    setReturnTargetStatus("AtDestHub");
+    setReturnReason("");
+    setPhysicalVerified(false);
   }, [runsheetId]);
 
   const isDraft = sheet?.status === "draft";
@@ -470,6 +477,16 @@ function RunsheetDrawer({
       setConfirm(null);
       fail(m);
     },
+  });
+  const returnToHub = useRunsheetReturnToHub({
+    onSuccess: () => {
+      setConfirm(null);
+      setReturnReason("");
+      setPhysicalVerified(false);
+      setError(null);
+      setDone("Stop returned to the verified hub status and taken off the runsheet.");
+    },
+    onError: (m) => { setConfirm(null); fail(m); },
   });
   const optimise = useRunsheetOptimise({
     onSuccess: (r) => {
@@ -621,6 +638,13 @@ function RunsheetDrawer({
                     stop={stop}
                     removable={isDraft}
                     onRemove={() => setConfirm({ remove: stop.awb })}
+                    returnable={isDispatched && stop.state === "pending"}
+                    onReturn={() => {
+                      setReturnTargetStatus("AtDestHub");
+                      setReturnReason("");
+                      setPhysicalVerified(false);
+                      setConfirm({ returnToHub: stop.awb });
+                    }}
                   />
                 ))}
               </ol>
@@ -938,19 +962,58 @@ function RunsheetDrawer({
             }
           />
           <ConfirmDialog
-            open={typeof confirm === "object" && confirm !== null}
+            open={typeof confirm === "object" && confirm !== null && "remove" in confirm}
             onOpenChange={(o) => !o && setConfirm(null)}
             title="Take this stop off the run?"
-            objectName={typeof confirm === "object" && confirm ? confirm.remove : ""}
+            objectName={typeof confirm === "object" && confirm !== null && "remove" in confirm ? confirm.remove : ""}
             confirmLabel="Remove stop"
             pending={remove.isPending}
             body="The parcel goes back to the hub's ready stock. The removal is recorded on the run."
             onConfirm={() =>
-              typeof confirm === "object" && confirm
+              typeof confirm === "object" && confirm !== null && "remove" in confirm
                 ? remove.mutate({ runsheetId: sheet.id, awb: confirm.remove, reason: "Removed at the ops desk before dispatch" })
                 : undefined
             }
           />
+          <Dialog
+            open={typeof confirm === "object" && confirm !== null && "returnToHub" in confirm}
+            onOpenChange={(o) => !o && setConfirm(null)}
+            title="Take stop off the dispatched runsheet"
+            description={typeof confirm === "object" && confirm !== null && "returnToHub" in confirm ? confirm.returnToHub : undefined}
+            footer={
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setConfirm(null)} disabled={returnToHub.isPending}>Cancel</Button>
+                <Button
+                  pending={returnToHub.isPending}
+                  disabled={!physicalVerified || returnReason.trim().length < 10}
+                  onClick={() => {
+                    if (typeof confirm === "object" && confirm !== null && "returnToHub" in confirm) {
+                      returnToHub.mutate({ runsheetId: sheet.id, awb: confirm.returnToHub, targetStatus: returnTargetStatus, reason: returnReason.trim() });
+                    }
+                  }}
+                >Take off and return to hub</Button>
+              </div>
+            }
+          >
+            <div className="space-y-3 text-[13px]">
+              <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950">
+                Use this only after a Hub Manager has physically verified that the parcel is back at the hub. The parcel is not deleted; its custody event and runsheet history are retained.
+              </p>
+              <Field label="Verified hub status" hint="The server checks this against the status immediately before dispatch.">
+                <Select value={returnTargetStatus} onChange={(e) => setReturnTargetStatus(e.target.value as "AtOriginHub" | "AtDestHub")}>
+                  <option value="AtOriginHub">At origin hub</option>
+                  <option value="AtDestHub">At destination hub</option>
+                </Select>
+              </Field>
+              <Field label="Physical verification reason" hint="Required; at least 10 characters.">
+                <Textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} rows={3} placeholder="Parcel physically checked and scanned back into the hub." />
+              </Field>
+              <label className="flex items-start gap-2 text-[13px]">
+                <input type="checkbox" checked={physicalVerified} onChange={(e) => setPhysicalVerified(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-brand)]" />
+                I confirm the parcel is physically back at the selected hub.
+              </label>
+            </div>
+          </Dialog>
         </div>
       )}
     </Drawer>
@@ -975,7 +1038,7 @@ function CashCell({ label, cents, tone }: { label: string; cents: number; tone?:
   );
 }
 
-function StopLine({ stop, removable, onRemove }: { stop: Stop; removable: boolean; onRemove: () => void }) {
+function StopLine({ stop, removable, onRemove, returnable, onReturn }: { stop: Stop; removable: boolean; onRemove: () => void; returnable: boolean; onReturn: () => void }) {
   return (
     <li className="flex items-start gap-3 px-3 py-2">
       <span className="mt-0.5 w-5 shrink-0 text-right font-mono text-[12px] text-muted-foreground">{stop.seq}</span>
@@ -998,6 +1061,7 @@ function StopLine({ stop, removable, onRemove }: { stop: Stop; removable: boolea
           <Trash2 aria-hidden />
         </Button>
       ) : null}
+      {returnable ? <Button size="sm" variant="outline" onClick={onReturn}>Take off runsheet</Button> : null}
     </li>
   );
 }

@@ -171,6 +171,25 @@ export const runsheetRemove = transportProc
     ),
   );
 
+export const runsheetReturnToHub = transportProc
+  .input(z.object({
+    runsheetId: z.string().min(1),
+    awb,
+    targetStatus: z.enum(["AtOriginHub", "AtDestHub"]),
+    reason: z.string().trim().min(10).max(500),
+  }))
+  .handler(({ input, context }) => mutate(
+    context,
+    input,
+    {
+      route: "delivery.runsheetReturnToHub",
+      entity: "delivery_runsheet",
+      entityId: () => input.runsheetId,
+      action: "runsheet.stop_returned_to_hub",
+    },
+    () => deliveryService.returnDispatchedStopToHub(input, context.principal),
+  ));
+
 /**
  * Order the stops. KNOWN DEVIATION: greedy nearest-neighbour in JS, not a
  * routing engine — the response carries `method` so the caller can see which
@@ -458,6 +477,7 @@ export const delivery = {
   runsheetCreate,
   runsheetAdd,
   runsheetRemove,
+  runsheetReturnToHub,
   runsheetOptimise,
   runsheetDispatchReview,
   runsheetDispatch,
