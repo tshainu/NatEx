@@ -221,13 +221,22 @@ export async function officialRecipientOptions() {
       ...(regionIdsByBranch.get(membership.branchId) ?? []),
       membership.regionId,
     ]);
+  const branchIdsByRegion = new Map<string, string[]>();
+  for (const membership of memberships)
+    branchIdsByRegion.set(membership.regionId, [
+      ...(branchIdsByRegion.get(membership.regionId) ?? []),
+      membership.branchId,
+    ]);
   return {
     staff: staff.map((item) => ({
       ...item,
       regionIds: regionIdsByBranch.get(item.branchId) ?? [],
     })),
     branches,
-    regions,
+    regions: regions.map((item) => ({
+      ...item,
+      branchIds: branchIdsByRegion.get(item.id) ?? [],
+    })),
   };
 }
 

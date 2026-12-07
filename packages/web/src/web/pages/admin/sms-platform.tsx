@@ -1,11 +1,9 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiMessage, orpc } from "@/lib/api";
-import { DISTRICTS } from "@/lib/address";
 import { Page, Card, ErrorNote, SuccessNote } from "@/components/natex/page";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea, Field } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 
@@ -24,7 +22,7 @@ type BranchOption = {
   name?: string | null;
   type?: string | null;
 };
-type RegionOption = { id: string; name: string };
+type RegionOption = { id: string; name: string; branchIds?: string[] };
 type MerchantOption = {
   id: string;
   name: string;
@@ -104,14 +102,9 @@ function optionLabel(option: BranchOption) {
 function Compose({ balance }: { balance: number }) {
   const qc = useQueryClient();
   const [numbers, setNumbers] = React.useState("");
-  const [groups, setGroups] = React.useState<string[]>([]);
   const [branchIds, setBranchIds] = React.useState<string[]>([]);
   const [regionIds, setRegionIds] = React.useState<string[]>([]);
   const [merchantIds, setMerchantIds] = React.useState<string[]>([]);
-  const [customerScope, setCustomerScope] = React.useState<
-    "individual" | "district" | "region" | "island" | ""
-  >("");
-  const [customerDistrict, setCustomerDistrict] = React.useState("");
   const [message, setMessage] = React.useState("");
   const [notice, setNotice] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -131,7 +124,7 @@ function Compose({ balance }: { balance: number }) {
   const send = useMutation(
     orpc.smsPlatform.send.mutationOptions({
       onSuccess: (r) => {
-        setNotice(`SMS queued for ${r.recipientCount} recipients.`);
+        setNotice(`SMS sent to ${r.recipientCount} recipients.`);
         setProblem(null);
         setNumbers("");
         setMessage("");
@@ -141,7 +134,7 @@ function Compose({ balance }: { balance: number }) {
         });
       },
       onError: (e) => {
-        setProblem(apiMessage(e, "SMS could not be queued."));
+        setProblem(apiMessage(e, "SMS could not be sent."));
         setNotice(null);
       },
     }),
@@ -150,12 +143,9 @@ function Compose({ balance }: { balance: number }) {
     setProblem(null);
     const recipients = await resolve.mutateAsync({
       numbers,
-      groups,
       branchIds,
       regionIds,
       merchantIds,
-      customerScope: customerScope || undefined,
-      customerDistrict: customerDistrict || undefined,
     });
     send.mutate({
       name: "SMS broadcast",
@@ -177,6 +167,15 @@ function Compose({ balance }: { balance: number }) {
     checked
       ? [...new Set([...values, value])]
       : values.filter((item) => item !== value);
+  const doneSelecting = async () => {
+    const recipients = await resolve.mutateAsync({ numbers: "", branchIds, regionIds, merchantIds });
+    const merged = [...new Set([
+      ...numbers.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean),
+      ...recipients.map((recipient) => recipient.phone),
+    ])];
+    setNumbers(merged.join(", "));
+    setSelectorOpen(false);
+  };
   return (
     <div className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
       <Card
@@ -207,12 +206,13 @@ function Compose({ balance }: { balance: number }) {
             </div>
           </Field>
           <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[12px] text-muted-foreground">
-            {groups.length +
-            branchIds.length +
-            regionIds.length +
-            merchantIds.length
-              ? `${groups.length} group(s), ${regionIds.length} region(s), ${branchIds.length} hub/branch(es), ${merchantIds.length} merchant(s) selected`
-              : "No structured recipients selected yet"}{" "}
+            {regionIds.length + branchIds.length + merchantIds.length ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {regionIds.map((id) => <Badge key={`region-${id}`} variant="outline">Region: {regionOptions.find((item) => item.id === id)?.name ?? id}<button type="button" className="ml-1" onClick={() => setRegionIds(toggle(regionIds, id, false))} aria-label="Remove region">×</button></Badge>)}
+                {branchIds.map((id) => <Badge key={`branch-${id}`} variant="outline">Hub: {optionLabel(branchOptions.find((item) => item.id === id) ?? { id })}<button type="button" className="ml-1" onClick={() => setBranchIds(toggle(branchIds, id, false))} aria-label="Remove hub">×</button></Badge>)}
+                {merchantIds.map((id) => <Badge key={`merchant-${id}`} variant="outline">Merchant: {merchantOptions.find((item) => item.id === id)?.name ?? id}<button type="button" className="ml-1" onClick={() => setMerchantIds(toggle(merchantIds, id, false))} aria-label="Remove merchant">×</button></Badge>)}
+              </div>
+            ) : "No recipients selected yet"}{" "}
             <Button
               type="button"
               variant="ghost"
@@ -223,39 +223,9 @@ function Compose({ balance }: { balance: number }) {
               Choose recipients
             </Button>
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Customer scope">
-              <Select
-                value={customerScope}
-                onChange={(e) =>
-                  setCustomerScope(e.target.value as typeof customerScope)
-                }
-              >
-                <option value="">No customer targeting</option>
-                <option value="individual">
-                  Individual / selected contacts
-                </option>
-                <option value="district">District</option>
-                <option value="region">Region</option>
-                <option value="island">Island-wide</option>
-              </Select>
-            </Field>
-            <Field label="District" hint="Used with district scope">
-              <Select
-                value={customerDistrict}
-                onChange={(e) => setCustomerDistrict(e.target.value)}
-              >
-                <option value="">Select district</option>
-                {DISTRICTS.map((district) => (
-                  <option key={district} value={district}>
-                    {district}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
           <Field label="Message" hint={`${message.length}/480 characters`}>
             <Textarea
+              className="min-h-32 border-2 border-brand/40 focus-visible:border-brand"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               maxLength={480}
@@ -272,7 +242,7 @@ function Compose({ balance }: { balance: number }) {
               pending={resolve.isPending || send.isPending}
               onClick={() => void submit()}
             >
-              Queue SMS
+              Send SMS
             </Button>
           </div>
         </div>
@@ -291,12 +261,12 @@ function Compose({ balance }: { balance: number }) {
             by district.
           </li>
           <li>
-            <Badge variant="outline">Customers</Badge> Island-wide, district,
-            region and parcel-contact targeting.
+            <Badge variant="outline">Recipients</Badge> Selected regions,
+            hubs/branches, merchants and contact numbers.
           </li>
           <li>
             <Badge variant="outline">Safety</Badge> Zero balance blocks
-            queueing; development never contacts the gateway.
+            sending; development never contacts the gateway.
           </li>
         </ul>
       </Card>
@@ -308,7 +278,7 @@ function Compose({ balance }: { balance: number }) {
         className="w-[720px]"
         footer={
           <div className="flex justify-end">
-            <Button onClick={() => setSelectorOpen(false)}>Done</Button>
+            <Button pending={resolve.isPending} disabled={resolve.isPending} onClick={() => void doneSelecting()}>Done</Button>
           </div>
         }
       >
@@ -332,27 +302,15 @@ function Compose({ balance }: { balance: number }) {
           {selectorTab === "Official" ? (
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-md border border-border p-3">
-                <p className="mb-2 font-medium">Groups / audiences</p>
-                <CheckRow
-                  checked={groups.includes("staff")}
-                  onChange={(v) => setGroups(toggle(groups, "staff", v))}
-                >
-                  Official staff
-                </CheckRow>
-                <CheckRow
-                  checked={groups.includes("merchants")}
-                  onChange={(v) => setGroups(toggle(groups, "merchants", v))}
-                >
-                  All merchants
-                </CheckRow>
-                <p className="mb-2 mt-4 font-medium">Regions</p>
+                <p className="mb-2 font-medium">Regions</p>
                 {regionOptions.map((item) => (
                   <CheckRow
                     key={item.id}
                     checked={regionIds.includes(item.id)}
-                    onChange={(v) =>
-                      setRegionIds(toggle(regionIds, item.id, v))
-                    }
+                    onChange={(v) => {
+                      setRegionIds(toggle(regionIds, item.id, v));
+                      setBranchIds(v ? [...new Set([...branchIds, ...(item.branchIds ?? [])])] : branchIds.filter((id) => !(item.branchIds ?? []).includes(id)));
+                    }}
                   >
                     {item.name}
                   </CheckRow>
@@ -637,7 +595,7 @@ function History() {
               </p>
             </div>
             <div className="flex items-center gap-2 text-[12px]">
-              <Badge variant="muted">{c.recipientCount} queued</Badge>
+              <Badge variant="muted">{c.recipientCount} total</Badge>
               <Badge variant="good">{c.sentCount} sent</Badge>
               <Badge variant="outline">{c.failedCount} failed</Badge>
             </div>
