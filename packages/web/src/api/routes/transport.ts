@@ -304,7 +304,7 @@ export const tripDepart = transportProc
 
 /** Arrival moves the vehicle, not the parcels — those move on hub receipt. */
 export const tripArrive = transportProc
-  .input(z.object({ tripId: z.string().min(1), lat: geo.lat, lng: geo.lng }))
+  .input(z.object({ tripId: z.string().min(1), lat: geo.lat, lng: geo.lng, arrivedAt: z.coerce.date().nullish() }))
   .handler(({ input, context }) =>
     mutate(
       context,

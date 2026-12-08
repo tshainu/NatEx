@@ -150,6 +150,11 @@ export default function StopScreen() {
             <Field label="Proof needed" value={podLabel()} />
           </View>
         </View>
+        <Field
+          label="Total to collect"
+          value={money(stop.codAmountCents + (stop.freightPayer === "recipient" ? stop.freightAmountCents : 0))}
+          mono
+        />
         <Field label="Attempt" value={`${stop.attemptNo + 1} of 3`} />
       </Card>
 
@@ -430,6 +435,7 @@ function DeliverForm({ stop, onCancel }: { stop: RunStop; onCancel: () => void }
         <Card>
           <Label>COD · merchant money</Label>
           <Title>{money(stop.codAmountCents)}</Title>
+          {freightDue > 0 ? <Small>Total including delivery charge: {money(stop.codAmountCents + freightDue)}</Small> : null}
           <Input
             label="Cash received (Rs.)"
             value={cash}

@@ -33,6 +33,8 @@ async function flushOpenRideBestEffort() {
 export default function OpenRideScreen() {
   const colors = useColors();
   const queryClient = useQueryClient();
+  const [startMeter, setStartMeter] = React.useState("");
+  const [endMeter, setEndMeter] = React.useState("");
   const [endReason, setEndReason] = React.useState<EndReason | "">("");
   const [endReasonPicker, setEndReasonPicker] = React.useState(false);
   const [endReasonDetails, setEndReasonDetails] = React.useState("");
@@ -47,9 +49,12 @@ export default function OpenRideScreen() {
 
   const start = useMutation({
     mutationFn: async () => {
+      const meter = Number(startMeter);
+      if (!Number.isFinite(meter) || meter < 0) throw new Error("Enter a valid starting meter reading.");
       const location = await currentRiderLocation();
       return client.riderOperations.openRideStart({
         rideType: "delivery_without_runsheet",
+        startOdometerMeters: Math.round(meter * 1000),
         place: "Open ride",
         reason: null,
         ...location,
@@ -73,6 +78,8 @@ export default function OpenRideScreen() {
   const end = useMutation({
     mutationFn: async () => {
       if (!active || distancePreview == null) throw new Error("Calculate the travelled distance before saving.");
+      const meter = Number(endMeter);
+      if (!Number.isFinite(meter) || meter < 0) throw new Error("Enter a valid ending meter reading.");
       const selectedReason = TEXT_REASONS.has(endReason as EndReason)
         ? `${endReason}: ${endReasonDetails.trim()}`
         : endReason;
@@ -82,13 +89,15 @@ export default function OpenRideScreen() {
       }
       await flushOpenRideBestEffort();
       const location = endLocation ?? await currentRiderLocation();
-      return client.riderOperations.openRideEnd({ rideId: active.id, endReason: selectedReason, ...location });
+      return client.riderOperations.openRideEnd({ rideId: active.id, endOdometerMeters: Math.round(meter * 1000), endReason: selectedReason, ...location });
     },
     onSuccess: () => {
       void stopOpenRideTracking();
       setError(null);
       setEndReason("");
       setEndReasonDetails("");
+      setStartMeter("");
+      setEndMeter("");
       setEndLocation(null);
       setDistancePreview(null);
       setLiveDistance(null);
@@ -151,11 +160,12 @@ export default function OpenRideScreen() {
         <Button
           title="Start Trip"
           loading={start.isPending}
-          disabled={Boolean(active)}
+          disabled={Boolean(active) || !Number.isFinite(Number(startMeter)) || Number(startMeter) < 0 || !startMeter.trim()}
           hint={active ? "A trip is already in progress" : undefined}
           onPress={() => start.mutate()}
           style={styles.primaryButton}
         />
+        {!active ? <Input label="Start meter reading (km)" value={startMeter} onChangeText={setStartMeter} placeholder="e.g. 12540.5" keyboardType="decimal-pad" /> : null}
         {active ? (
           <>
           <Label color={colors.primary}>TRIP IN PROGRESS</Label>
@@ -167,6 +177,9 @@ export default function OpenRideScreen() {
             {gpsStatus && !accuracyGood ? <Small color={colors.statusWarn}>Waiting for accuracy of 50 m or better.</Small> : null}
             {gpsStatus && !gpsFresh ? <Small color={colors.statusWarn}>No fresh GPS point for over 15 seconds. Check location and battery settings.</Small> : null}
           </View>
+          {distancePreview == null ? (
+            <Input label="End meter reading (km)" value={endMeter} onChangeText={setEndMeter} placeholder="e.g. 12541.2" keyboardType="decimal-pad" />
+          ) : null}
           {distancePreview == null ? (
             <Button title="End Trip" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.primaryButton} />
           ) : (

@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
+import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiMessage, client, orpc } from "../../../lib/api";
 import { dateTime, plural } from "../../../lib/format";
@@ -13,6 +14,7 @@ import { Body, Label, Mono, Small } from "../../../components/natex/text";
 import { Space } from "../../../constants/theme";
 import { useColors } from "../../../hooks/use-colors";
 import { vehicleLabel } from "../../../lib/vehicles";
+import { useAuth } from "../../../lib/auth";
 
 /**
  * One trip: load sealed bags, depart, arrive.
@@ -26,18 +28,23 @@ import { vehicleLabel } from "../../../lib/vehicles";
  */
 export default function TripScreen() {
   const colors = useColors();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const { id } = useLocalSearchParams<{ id: string }>();
   const tripId = String(id);
 
   const [seal, setSeal] = React.useState("");
   const [departing, setDeparting] = React.useState(false);
+  const [arrivalAt, setArrivalAt] = React.useState(new Date());
+  const [arrivalPicker, setArrivalPicker] = React.useState<"date" | "time" | null>(null);
 
   const detail = useQuery(orpc.transport.tripGet.queryOptions({ input: { tripId } }));
   // Only sealed bags heading somewhere can be loaded; the list is the hub's
   // sealed stock, minus whatever is already on a trip.
   const sealed = useQuery(
-    orpc.transport.bagList.queryOptions({ input: { status: ["sealed"] } }),
+    orpc.transport.bagList.queryOptions({
+      input: { status: ["sealed"], destHubId: detail.data?.trip.destHubId },
+    }),
   );
 
   function invalidate() {
@@ -59,7 +66,7 @@ export default function TripScreen() {
   });
 
   const arrive = useMutation({
-    mutationFn: () => client.transport.tripArrive({ tripId }),
+    mutationFn: () => client.transport.tripArrive({ tripId, arrivedAt: arrivalAt }),
     onSuccess: invalidate,
   });
 
@@ -67,8 +74,10 @@ export default function TripScreen() {
   const trip = data?.trip;
   const bags = data?.bags ?? [];
   const unsealed = bags.filter((b) => !b.sealNumber);
-  const loadable = (sealed.data ?? []).filter((b) => b.tripId === null);
+  const loadable = sealed.data ?? [];
   const canLoad = trip?.status === "planned" || trip?.status === "loading";
+  const arrivalDateLabel = arrivalAt.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+  const arrivalTimeLabel = arrivalAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   let footer: React.ReactNode = null;
   if (departing) {
@@ -98,9 +107,13 @@ export default function TripScreen() {
         onPress={() => setDeparting(true)}
       />
     );
-  } else if (trip?.status === "departed") {
+  } else if (trip?.status === "departed" && trip.destHubId === user?.branchId) {
     footer = (
-      <Button title="Mark arrived" loading={arrive.isPending} onPress={() => arrive.mutate()} />
+      <>
+        <Button title={`Arrival date · ${arrivalDateLabel}`} variant="secondary" onPress={() => setArrivalPicker("date")} />
+        <Button title={`Arrival time · ${arrivalTimeLabel}`} variant="secondary" onPress={() => setArrivalPicker("time")} />
+        <Button title="Mark arrived" loading={arrive.isPending} onPress={() => arrive.mutate()} />
+      </>
     );
   } else if (trip?.status === "arrived") {
     footer = (
@@ -184,6 +197,30 @@ export default function TripScreen() {
             {apiMessage(arrive.error, "Arrival was not recorded.")}
           </Body>
         </Panel>
+      ) : null}
+
+      {arrivalPicker ? (
+        <DateTimePicker
+          value={arrivalAt}
+          mode={arrivalPicker}
+          display={arrivalPicker === "date" ? "calendar" : "default"}
+          maximumDate={new Date()}
+          onChange={(event: DateTimePickerEvent, selected?: Date) => {
+            const picker = arrivalPicker;
+            if (event.type === "set" && selected) {
+              setArrivalAt((current) => {
+                const next = new Date(current);
+                if (picker === "date") {
+                  next.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
+                } else {
+                  next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
+                }
+                return next;
+              });
+            }
+            setArrivalPicker(null);
+          }}
+        />
       ) : null}
 
       <Section>

@@ -113,15 +113,18 @@ export async function getLatestGpsStatus(): Promise<LatestGpsStatus | null> {
 
 export async function clearRiderGpsQueue() { await AsyncStorage.removeItem(QUEUE_KEY); }
 
-export async function currentRiderLocation(): Promise<{ latitude: number; longitude: number }> {
+export async function currentRiderLocation(): Promise<{ latitude: number; longitude: number; capturedAt: string; accuracyMeters: number; speedMps: number }> {
   if (Platform.OS === "web") throw new Error("GPS tracking is available on the mobile device.");
   const permission = await Location.requestForegroundPermissionsAsync();
   if (permission.status !== "granted") throw new Error("Enable GPS permission to start or end an Open ride.");
   // A recent cached fix makes Start/End responsive. The background task and
   // the server still reconcile the route from subsequent points.
-  const cached = await Location.getLastKnownPositionAsync({ maxAge: 120_000, requiredAccuracy: 500 });
+  const cached = await Location.getLastKnownPositionAsync({ maxAge: 120_000, requiredAccuracy: 50 });
   const location = cached ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-  const status: LatestGpsStatus = { capturedAt: new Date(location.timestamp).toISOString(), accuracyMeters: location.coords.accuracy ?? 9999, speedMps: Math.max(0, location.coords.speed ?? 0) };
+  const capturedAt = new Date(location.timestamp).toISOString();
+  const accuracyMeters = location.coords.accuracy ?? 9999;
+  const speedMps = Math.max(0, location.coords.speed ?? 0);
+  const status: LatestGpsStatus = { capturedAt, accuracyMeters, speedMps };
   await AsyncStorage.setItem(LAST_FIX_KEY, JSON.stringify(status));
-  return { latitude: location.coords.latitude, longitude: location.coords.longitude };
+  return { latitude: location.coords.latitude, longitude: location.coords.longitude, capturedAt, accuracyMeters, speedMps };
 }

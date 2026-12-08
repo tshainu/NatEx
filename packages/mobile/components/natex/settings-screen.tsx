@@ -18,7 +18,7 @@ import { useColors } from "../../hooks/use-colors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiMessage, client, orpc } from "../../lib/api";
 import { Input } from "./input";
-import { flushRiderGps } from "../../lib/rider-gps";
+import { currentRiderLocation, flushRiderGps } from "../../lib/rider-gps";
 
 /**
  * The Settings tab, shared by both role groups — a rider and a transport
@@ -158,8 +158,11 @@ function RiderAttendance() {
   const firstSession = sessions[0];
   const lastSession = sessions[sessions.length - 1];
   const isClockedIn = localOpenSession ?? Boolean(openSession);
+  const readEndpoint = async () => {
+    try { return await currentRiderLocation(); } catch { setMessage("GPS could not be read; attendance will still be recorded without an endpoint location."); return undefined; }
+  };
   return <Section title="Attendance" icon="time-outline">
-    <View style={styles.attendanceCard}><Body color={colors.mutedForeground}>Regular time 08:30–17:00 · clock-in and clock-out are recorded for HR.</Body><View style={styles.attendanceActions}>{!isClockedIn ? <Button title="Clock in" loading={clockIn.isPending} onPress={() => clockIn.mutate({})} style={{ ...styles.smallAction, backgroundColor: colors.statusGood, borderColor: colors.statusGood }} /> : <Button title="Clock out" variant="danger" loading={clockOut.isPending} onPress={() => { clockOut.mutate({}); void flushRiderGps(status.data?.workDate).catch(() => undefined); }} style={{ ...styles.smallAction, backgroundColor: "#DC2626", borderColor: "#DC2626" }} />}</View><View style={styles.attendanceTimes}><Small>Clocked in: {firstSession?.clockInAt ? new Date(firstSession.clockInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</Small>{lastSession?.clockOutAt ? <Small>Clocked out: {new Date(lastSession.clockOutAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Small> : null}<Small>Today: {sessions.length} session{sessions.length === 1 ? "" : "s"} · {row?.approvalStatus ?? "pending"}</Small></View></View>
+    <View style={styles.attendanceCard}><Body color={colors.mutedForeground}>Regular time 08:30–17:00 · clock-in and clock-out are recorded for HR.</Body><View style={styles.attendanceActions}>{!isClockedIn ? <Button title="Clock in" loading={clockIn.isPending} onPress={async () => { const location = await readEndpoint(); clockIn.mutate({ location }); }} style={{ ...styles.smallAction, backgroundColor: colors.statusGood, borderColor: colors.statusGood }} /> : <Button title="Clock out" variant="danger" loading={clockOut.isPending} onPress={async () => { const location = await readEndpoint(); clockOut.mutate({ location }); void flushRiderGps(status.data?.workDate).catch(() => undefined); }} style={{ ...styles.smallAction, backgroundColor: "#DC2626", borderColor: "#DC2626" }} />}</View><View style={styles.attendanceTimes}><Small>Clocked in: {firstSession?.clockInAt ? new Date(firstSession.clockInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</Small>{lastSession?.clockOutAt ? <Small>Clocked out: {new Date(lastSession.clockOutAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Small> : null}<Small>Today: {sessions.length} session{sessions.length === 1 ? "" : "s"} · {row?.approvalStatus ?? "pending"}</Small></View></View>
     <View style={styles.settlement}><Label>SETTLEMENT TO HUB</Label>{cash.isPending ? <Small>Loading settlement…</Small> : cash.isError ? <Small color={colors.statusWarn}>{apiMessage(cash.error, "Settlement could not be loaded.")}</Small> : <><Mono>Rs. {((cash.data?.totalLiabilityCents ?? cash.data?.liabilityCents ?? 0) / 100).toLocaleString()}</Mono><Small>COD Rs. {((cash.data?.liabilityCents ?? 0) / 100).toLocaleString()} · delivery Rs. {((cash.data?.deliveryChargeLiabilityCents ?? 0) / 100).toLocaleString()} · additional Rs. {((cash.data?.additionalChargeLiabilityCents ?? 0) / 100).toLocaleString()}</Small></>}<Small>Unsettled rider collections only; sender-paid freight is excluded and additional charges are included once.</Small></View>
     {message ? <Small color={colors.primary}>{message}</Small> : null}
   </Section>;

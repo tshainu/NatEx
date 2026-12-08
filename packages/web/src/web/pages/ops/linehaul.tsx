@@ -627,7 +627,7 @@ export default function OpsLinehaul() {
                 </>
               ) : null}
 
-              {detail.trip.status === "departed" ? (
+              {detail.trip.status === "departed" && detail.trip.destHubId === myBranchId ? (
                 <div className="flex flex-col gap-3 rounded-md border border-border p-4">
                   <p className="text-[13px] font-semibold">Record arrival</p>
                   <p className="text-[12px] text-muted-foreground">

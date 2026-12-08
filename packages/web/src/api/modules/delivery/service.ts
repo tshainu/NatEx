@@ -666,7 +666,10 @@ export async function reattemptFailedParcel(
   retryCaseId: string,
   actor: Principal,
 ): Promise<{ parcel: ParcelRow; runsheetId: string; runsheetItemId: string; retryUntil: Date }> {
-  if (!actor.roles.includes("rider")) errors.forbidden("Only the assigned Rider can start this retry.");
+  const authorizedOperations = actor.roles.some((role) => ["ops", "admin", "gom"].includes(role));
+  if (!actor.roles.includes("rider") && !authorizedOperations) {
+    errors.forbidden("Only the assigned Rider or an authorized Operations user can start this retry.");
+  }
   const [retryCase] = await db
     .select()
     .from(deliveryRetryCase)
@@ -698,13 +701,16 @@ export async function reattemptFailedParcel(
     retryCaseOpen: retryCase!.state === "open",
     isLatestFailure: latestAttempt?.id === retryCase!.latestAttemptId,
     parcelStatus: parcel!.status,
-    assignedToRider: retryCase!.activeRiderId === actor.userId && assignment?.run.riderId === actor.userId,
+    assignedToRider: authorizedOperations || (retryCase!.activeRiderId === actor.userId && assignment?.run.riderId === actor.userId),
     runDispatched: assignment?.run.status === "dispatched",
     stopFailed: assignment?.item.state === "failed",
   });
   if (!decision.allowed) errors.conflict(decision.reason, { awb: retryCase!.awb, retryCaseId });
   if (!assignment || assignment.run.branchId !== parcel!.branchId) {
     errors.forbidden("The assigned run does not match the parcel's accountable branch.");
+  }
+  if (authorizedOperations && !isGlobalScope(actor.role) && assignment!.run.branchId !== actor.branchId) {
+    errors.forbidden("This retry belongs to another Operations branch.");
   }
 
   const now = new Date();
@@ -735,8 +741,8 @@ export async function reattemptFailedParcel(
         retryCaseOpen: currentCase?.state === "open",
         isLatestFailure: currentLatest?.id === currentCase?.latestAttemptId,
         parcelStatus: before.status,
-        assignedToRider: currentCase?.activeRiderId === actor.userId && currentRun?.riderId === actor.userId &&
-          currentCase?.runsheetId === currentRun?.id && currentCase?.runsheetItemId === currentItem?.id,
+        assignedToRider: authorizedOperations || (currentCase?.activeRiderId === actor.userId && currentRun?.riderId === actor.userId &&
+          currentCase?.runsheetId === currentRun?.id && currentCase?.runsheetItemId === currentItem?.id),
         runDispatched: currentRun?.status === "dispatched",
         stopFailed: currentItem?.state === "failed",
       });
@@ -1336,6 +1342,60 @@ export async function optimiseRunsheet(
     ordered,
     unlocated: unlocated.map((i) => i.awb),
   };
+}
+
+/** Persist rider ordering without changing parcel state or historical stops. */
+export async function reorderRunsheet(
+  input: { runsheetId: string; itemIds: string[] },
+  actor: Principal,
+) {
+  const sheet = await getRunsheet(input.runsheetId);
+  if (!sheet) errors.notFound(`Runsheet ${input.runsheetId}`);
+  assertRunsheetVisible(sheet!, actor);
+  if (actor.role !== "rider" || sheet!.riderId !== actor.userId) {
+    errors.forbidden("Only the assigned rider may reorder this runsheet.");
+  }
+  if (sheet!.status !== "dispatched") {
+    errors.conflict("Only a dispatched runsheet can be reordered.", { status: sheet!.status });
+  }
+
+  const pending = await db
+    .select()
+    .from(runsheetItem)
+    .where(and(eq(runsheetItem.runsheetId, sheet!.id), eq(runsheetItem.state, "pending")));
+  const expected = new Set(pending.map((item) => item.id));
+  const requested = input.itemIds;
+  if (
+    new Set(requested).size !== requested.length ||
+    requested.length !== expected.size ||
+    requested.some((id) => !expected.has(id))
+  ) {
+    errors.conflict("The order is stale or incomplete. Refresh the runsheet and try again.", {
+      expectedCount: expected.size,
+      receivedCount: requested.length,
+    });
+  }
+
+  await db.transaction(async (tx) => {
+    for (const [index, itemId] of requested.entries()) {
+      await tx
+        .update(runsheetItem)
+        .set({ seq: index + 1 })
+        .where(
+          and(
+            eq(runsheetItem.id, itemId),
+            eq(runsheetItem.runsheetId, sheet!.id),
+            eq(runsheetItem.state, "pending"),
+          ),
+        );
+    }
+    await tx
+      .update(runsheet)
+      .set({ optimisedAt: new Date(), routeMethod: "rider_manual" })
+      .where(eq(runsheet.id, sheet!.id));
+  });
+
+  return getRunsheetDetail(sheet!.id, actor);
 }
 
 // ---------------------------------------------------------------- dispatch

@@ -211,6 +211,22 @@ export const runsheetOptimise = transportProc
     ),
   );
 
+export const runsheetReorder = doorstepProc
+  .input(z.object({ runsheetId: z.string().min(1), itemIds: z.array(z.string().min(1)).max(500) }))
+  .handler(({ input, context }) =>
+    mutate(
+      context,
+      input,
+      {
+        route: "delivery.runsheetReorder",
+        entity: "delivery_runsheet",
+        entityId: () => input.runsheetId,
+        action: "runsheet.reordered",
+      },
+      () => deliveryService.reorderRunsheet(input, context.principal),
+    ),
+  );
+
 export const runsheetDispatch = transportProc
   .input(z.object({ runsheetId: z.string().min(1), notes: z.string().max(400).nullish() }))
   .handler(({ input, context }) =>
@@ -479,6 +495,7 @@ export const delivery = {
   runsheetRemove,
   runsheetReturnToHub,
   runsheetOptimise,
+  runsheetReorder,
   runsheetDispatchReview,
   runsheetDispatch,
   runsheetCancel,

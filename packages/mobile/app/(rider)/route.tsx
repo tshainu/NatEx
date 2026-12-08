@@ -123,8 +123,8 @@ export default function RiderRouteScreen() {
         </Pressable>
         {isExpanded ? <View style={[styles.details, { borderTopColor: colors.border }]}>
           <Small>GPS route points: {row.points.length}{row.acceptedPoints != null ? ` · accepted ${row.acceptedPoints}` : ""}{row.rejectedPoints != null ? ` · rejected ${row.rejectedPoints}` : ""}</Small>
-          <Small>Start location: {pointLabel(row.startLocation)}</Small>
-          <Small>End location: {pointLabel(row.endLocation)}</Small>
+          <Small>{row.type === "runsheet" ? "Clock-in location" : "Start location"}: {pointLabel(row.startLocation)}</Small>
+          <Small>{row.type === "runsheet" ? "Clock-out location" : "End location"}: {pointLabel(row.endLocation)}</Small>
           {row.place ? <Small>Place: {row.place}</Small> : null}
           {row.reason ? <Small>Trip reason: {row.reason}</Small> : null}
           <Small>{row.duplicatedByRunsheet ? `Distance recorded: ${km(row.distanceMeters)} km · already included in Runsheet GPS` : `Distance included in total: ${km(row.countedDistanceMeters)} km`}</Small>

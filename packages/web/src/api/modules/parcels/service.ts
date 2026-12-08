@@ -223,7 +223,8 @@ export async function getParcelByAwb(awb: string): Promise<ParcelRow | null> {
 
 export interface ParcelDetail {
   parcel: ParcelRow;
-  timeline: ParcelEventRow[];
+  /** Tracking timeline deliberately omits device identity; audit readers retain it separately. */
+  timeline: (Omit<ParcelEventRow, "deviceId"> & { locationName?: string | null })[];
   legalNext: readonly ParcelStatus[];
   /** Of `legalNext`, the ones this caller's role may command in M1. */
   commandable: ParcelStatus[];
@@ -271,11 +272,21 @@ export async function getParcelDetail(
     ? "This parcel has left your branch. You can track its status and custody history, but the hub currently responsible for it must make operational updates."
     : null;
 
-  const timeline = await db
+  const timelineRows = await db
     .select()
     .from(parcelEvent)
     .where(eq(parcelEvent.parcelId, row!.id))
     .orderBy(asc(parcelEvent.ts));
+  const branches = await identityService.listBranches({ includeInactive: true });
+  const branchNames = new Map(branches.map((branch) => [branch.id, branch.name]));
+  const timeline = timelineRows.map(({ deviceId: _deviceId, ...event }) => ({
+    ...event,
+    locationName: event.toStatus === "AtOriginHub"
+      ? (row!.originBranchId ? branchNames.get(row!.originBranchId) ?? row!.originBranchId : null)
+      : event.toStatus === "AtDestHub"
+        ? (row!.branchId ? branchNames.get(row!.branchId) ?? row!.branchId : null)
+        : null,
+  }));
 
   const next = legalNext(row!.status as ParcelStatus);
   return {

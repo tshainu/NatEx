@@ -4,7 +4,7 @@ import { statusColour } from "@/lib/status";
 
 /**
  * Timeline — one node per parcel_event. design.md: vertical rail, `to_status`
- * in its status colour, then actor · role · device · timestamp in
+ * in its status colour, then actor · role · timestamp in
  * Asia/Colombo, **oldest at the bottom**.
  *
  * "Append-only data gets an append-only visual": a node is never edited, a
@@ -20,6 +20,7 @@ export interface TimelineEvent {
   actorRole?: string | null;
   deviceId?: string | null;
   notes?: string | null;
+  locationName?: string | null;
   latE6?: number | null;
   lngE6?: number | null;
   ts: string | number | Date;
@@ -85,9 +86,13 @@ export function Timeline({
                 .filter(Boolean)
                 .join(" · ") || "System"}
             </div>
+            {event.locationName ? (
+              <div className="mt-0.5 text-[12px] font-medium text-foreground">
+                {event.locationName}
+              </div>
+            ) : null}
             <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
               {dateTime(event.ts)}
-              {event.deviceId ? ` · ${event.deviceId}` : ""}
             </div>
             {event.notes ? (
               <p className="mt-1 rounded-md bg-muted px-2 py-1 text-[12px]">{event.notes}</p>

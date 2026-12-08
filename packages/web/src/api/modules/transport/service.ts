@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { db } from "../../database";
 import { gte, lt } from "drizzle-orm";
 import {
@@ -521,6 +521,13 @@ export async function listBags(
   if (filter.status?.length) filters.push(inArray(bag.status, filter.status));
   if (filter.destHubId) filters.push(eq(bag.destHubId, filter.destHubId));
   if (filter.tripId) filters.push(eq(bag.tripId, filter.tripId));
+  // Operational queues must never offer planned-empty bags. A sealed bag being
+  // selected for a trip must also still be unassigned; historical/loaded bags
+  // remain available through trip detail and audit reads.
+  filters.push(gt(bag.itemCount, 0));
+  if (filter.status?.includes("sealed") && filter.destHubId && !filter.tripId) {
+    filters.push(isNull(bag.tripId));
+  }
 
   const rows = await db
     .select()
@@ -1298,25 +1305,29 @@ export async function departTrip(
  * recorded as at the destination.
  */
 export async function arriveTrip(
-  input: { tripId: string; lat?: number; lng?: number },
+  input: { tripId: string; lat?: number; lng?: number; arrivedAt?: Date | null },
   actor: Principal,
 ): Promise<TripRow> {
   const [tripRow] = await db.select().from(trip).where(eq(trip.id, input.tripId));
   if (!tripRow) errors.notFound("Trip");
-  if (
-    !isGlobalScope(actor.role) &&
-    tripRow!.branchId !== actor.branchId &&
-    tripRow!.destHubId !== actor.branchId
-  ) {
-    errors.forbidden("This trip is neither from nor to your branch.");
+  if (tripRow!.destHubId !== actor.branchId) {
+    errors.forbidden("Only the destination hub can mark this trip arrived.");
   }
   if (tripRow!.status !== "departed") {
     errors.conflict(`Trip ${tripRow!.code} is ${tripRow!.status}, not in transit.`);
   }
+  const arrivalAt = input.arrivedAt ?? new Date();
+  if (!Number.isFinite(arrivalAt.getTime())) errors.badRequest("Choose a valid arrival date and time.");
+  if (tripRow!.departedAt && arrivalAt.getTime() < tripRow!.departedAt.getTime()) {
+    errors.badRequest("Arrival time cannot be before the trip departed.");
+  }
+  if (arrivalAt.getTime() > Date.now() + 5 * 60_000) {
+    errors.badRequest("Arrival time cannot be in the future.");
+  }
 
   const [updated] = await db
     .update(trip)
-    .set({ status: "arrived", arrivedAt: new Date() })
+    .set({ status: "arrived", arrivedAt: arrivalAt })
     .where(and(eq(trip.id, tripRow!.id), eq(trip.status, "departed")))
     .returning();
   if (!updated) errors.conflict("Trip changed state concurrently. Re-read and retry.");
@@ -2033,6 +2044,7 @@ export async function inboundBags(scope: Principal) {
       and(
         inArray(bag.status, ["in_transit"]),
         isGlobalScope(scope.role) ? undefined : eq(bag.destHubId, scope.branchId),
+        gt(bag.itemCount, 0),
       ),
     )
     .orderBy(asc(bag.sealedAt))
