@@ -64,4 +64,11 @@ describe("rider settlement helpers", () => {
     expect(result.totals).toEqual({ settledCents: 60, codSettledCents: 20, deliveryChargeSettledCents: 35, additionalChargeSettledCents: 5 });
     expect(result.items.reduce((sum, allocated) => sum + allocated.codSettledCents + allocated.deliveryChargeSettledCents + allocated.additionalChargeSettledCents, 0)).toBe(60);
   });
+
+  test("does not collect delivery a second time when COD includes delivery", () => {
+    const result = allocateSettlement([{ ...item("included", 500, [500, 150, 0]), codIncludesDeliveryCharge: true }], 500);
+
+    expect(result.items[0]).toMatchObject({ settledCents: 500, codSettledCents: 500, deliveryChargeSettledCents: 0 });
+    expect(result.totals).toEqual({ settledCents: 500, codSettledCents: 500, deliveryChargeSettledCents: 0, additionalChargeSettledCents: 0 });
+  });
 });
