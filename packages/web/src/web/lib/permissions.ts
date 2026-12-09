@@ -35,6 +35,7 @@ const OPS: PortalConfig = {
     { label: "Book a parcel", to: "/ops/book" },
     { label: "Customer counter booking", to: "/ops/freight-counter" },
     { label: "COD collections", to: "/ops/cod" },
+    { label: "Rider Settlement", to: "/ops/rider-settlement" },
     { label: "Pickup manifests", to: "/ops/manifests" },
     { label: "Hub receipt", to: "/ops/hub-receipt" },
     // §8 NDR/SLA queue + the RTO register. Ops-and-admin: closing an NDR and

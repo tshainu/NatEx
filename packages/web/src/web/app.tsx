@@ -27,6 +27,7 @@ import OpsMerchants from "./pages/ops/merchants";
 import OpsRunsheets from "./pages/ops/runsheets";
 import OpsNdr from "./pages/ops/ndr";
 import OpsCodLedger from "./pages/ops/cod-ledger";
+import OpsRiderSettlement from "./pages/ops/rider-settlement";
 import OpsParcelAging from "./pages/ops/reports/parcels";
 import OpsHubMovement from "./pages/ops/reports/movement";
 import OpsCodReconciliation from "./pages/ops/reports/cod";
@@ -243,6 +244,9 @@ function Routes() {
       </Portal>
       <Portal path="/ops/cod">
         <OpsCodLedger />
+      </Portal>
+      <Portal path="/ops/rider-settlement">
+        <OpsRiderSettlement />
       </Portal>
       <Portal path="/ops/reports/parcels">
         <OpsParcelAging />
