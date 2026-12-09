@@ -19,6 +19,7 @@ export function MetricTile({
   className,
   outlineColour,
   outlineGradient,
+  surfaceColour,
 }: {
   label: string;
   value: React.ReactNode;
@@ -30,6 +31,7 @@ export function MetricTile({
   className?: string;
   outlineColour?: string;
   outlineGradient?: string;
+  surfaceColour?: string;
 }) {
   const Tag = onClick ? "button" : "div";
   return (
@@ -39,7 +41,7 @@ export function MetricTile({
       style={outlineGradient
         ? {
             borderColor: "transparent",
-            background: `linear-gradient(var(--card), var(--card)) padding-box, ${outlineGradient} border-box`,
+            background: `linear-gradient(${surfaceColour ?? "var(--card)"}, ${surfaceColour ?? "var(--card)"}) padding-box, ${outlineGradient} border-box`,
           }
         : outlineColour
           ? { borderColor: outlineColour }

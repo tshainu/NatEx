@@ -3,7 +3,6 @@ import { Link } from "wouter";
 import { AlertTriangle, ArrowRight, CheckCircle2 } from "lucide-react";
 import { apiMessage } from "@/lib/api";
 import { humanise, money, time } from "@/lib/format";
-import { GROUP_COLOUR } from "@/lib/status";
 import { SERIES } from "@/lib/chart";
 import { ROLE_LABEL } from "@/lib/permissions";
 import type { Role } from "@/lib/session";
@@ -67,8 +66,8 @@ export default function AdminDashboard() {
         <MetricTile
           label={`Delivered · ${days}d`}
           value={d?.trends.totals.delivered ?? "—"}
-          accent={GROUP_COLOUR.good}
           outlineGradient={outlineGradients[2]}
+          surfaceColour="#ecfdf5"
         />
         <MetricTile
           label={`Success · ${days}d`}
