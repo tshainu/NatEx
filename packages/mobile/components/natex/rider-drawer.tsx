@@ -10,7 +10,7 @@ import { useColors } from "../../hooks/use-colors";
 import { Body, Small, Title } from "./text";
 
 const MENU_GROUPS = [
-  [["Home", "home-outline", "/(rider)/home"], ["Delivery", "bicycle-outline", "/(rider)/deliveries"], ["My Run Sheets", "list-outline", "/(rider)/my-runsheets"], ["Pick-up", "cube-outline", "/(rider)"]],
+  [["Home", "home-outline", "/(rider)/home"], ["Delivery", "bicycle-outline", "/(rider)/deliveries"], ["My Run Sheets", "list-outline", "/(rider)/my-runsheets"], ["Pick-up", "cube-outline", "/(rider)"], ["Settlement", "cash-outline", "/(rider)/settlement"], ["Settlement Report", "document-text-outline", "/(rider)/settlement-report"]],
   [["Book a parcel", "add-circle-outline", "/(transport)/book"], ["Bags", "bag-handle-outline", "/(transport)"], ["Transport", "bus-outline", "/(transport)/trips"]],
   [["Open Ride", "car-outline", "/(rider)/open-ride"], ["Running Chart", "map-outline", "/(rider)/route"]],
   [["Over time earning", "cash-outline", "/(rider)/overtime"], ["Leave management", "calendar-outline", "/(rider)/leave"]],
