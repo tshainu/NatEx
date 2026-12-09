@@ -1,30 +1,30 @@
 import React from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "../../components/natex/button";
 import { Card, Empty, Panel } from "../../components/natex/card";
+import { Input } from "../../components/natex/input";
 import { Screen, ScreenHeader } from "../../components/natex/screen";
 import { Body, Label, Mono, Small, Title } from "../../components/natex/text";
-import { apiMessage, orpc } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
+import { apiMessage, client, orpc } from "../../lib/api";
 import { useColors } from "../../hooks/use-colors";
-import { colomboToday, money } from "../../lib/format";
+import { colomboToday, money, parseRupeesToCents } from "../../lib/format";
+
+const methods = [{ value: "bank_deposited", label: "Bank deposited" }, { value: "hub_settle", label: "Hub settle" }, { value: "others", label: "Others" }] as const;
+const newClientId = () => globalThis.crypto?.randomUUID?.() ?? `settlement-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default function RiderSettlementScreen() {
-  const colors = useColors();
-  const { user } = useAuth();
-  const cash = useQuery({ ...orpc.cod.riderCash.queryOptions({ input: { riderId: user?.id ?? "" } }), enabled: Boolean(user?.id) });
-  const runs = useQuery({ ...orpc.delivery.runsheetList.queryOptions({ input: { riderId: user?.id, runDate: colomboToday(), status: ["draft", "dispatched", "closed"], limit: 100 } }), enabled: Boolean(user?.id) });
-
-  return <Screen>
-    <ScreenHeader title="Settlement" subtitle="Review the amount currently held for hub settlement" />
-    {cash.isPending ? <ActivityIndicator color={colors.primary} /> : cash.isError ? <Panel><Body color={colors.statusWarn}>{apiMessage(cash.error, "Settlement balance could not be loaded.")}</Body></Panel> : <Card style={{ borderColor: colors.primary }}>
-      <Label color={colors.primary}>CURRENT BALANCE TO SETTLE</Label>
-      <Mono style={styles.amount}>{money(cash.data?.totalLiabilityCents ?? cash.data?.liabilityCents ?? 0)}</Mono>
-      <Small>COD {money(cash.data?.liabilityCents ?? 0)} · Delivery charges {money(cash.data?.deliveryChargeLiabilityCents ?? 0)} · Additional {money(cash.data?.additionalChargeLiabilityCents ?? 0)}</Small>
-      <Small>Final confirmation is completed by the hub manager against the selected runsheet.</Small>
-    </Card>}
-    <Panel><Label>TODAY’S RUNSHEETS</Label>{runs.isPending ? <Small>Loading runsheets…</Small> : runs.isError ? <Body color={colors.statusWarn}>{apiMessage(runs.error, "Runsheets could not be loaded.")}</Body> : (runs.data ?? []).length === 0 ? <Empty title="No runsheets today" detail="Runsheets assigned to you will appear here." /> : (runs.data ?? []).map((run) => <View key={run.id} style={styles.row}><View style={styles.flex}><Title>{run.code}</Title><Small>{run.status} · {run.deliveredCount}/{run.plannedCount} delivered</Small></View><View style={styles.right}><Body>{money(run.codCollectedCents + run.freightCollectedCents)}</Body><Small>collected</Small></View></View>)}</Panel>
+  const colors = useColors(); const qc = useQueryClient();
+  const [selectedId, setSelectedId] = React.useState<string | null>(null); const [modal, setModal] = React.useState(false); const [amount, setAmount] = React.useState(""); const [method, setMethod] = React.useState<(typeof methods)[number]["value"]>("bank_deposited"); const [remark, setRemark] = React.useState(""); const [message, setMessage] = React.useState<string | null>(null);
+  const runs = useQuery(orpc.cod.runsheets.queryOptions({ input: { from: colomboToday(), to: colomboToday() } }));
+  const detail = useQuery({ ...orpc.cod.detail.queryOptions({ input: { runsheetId: selectedId ?? "" } }), enabled: Boolean(selectedId) });
+  const submit = useMutation({ mutationFn: (input: { runsheetId: string; clientId: string; paymentMethod: "bank_deposited" | "hub_settle" | "others"; amountCents: number; remark?: string }) => client.cod.submit(input), onSuccess: async () => { setModal(false); setAmount(""); setRemark(""); setMessage("Submitted for hub confirmation."); await Promise.all([qc.invalidateQueries({ queryKey: orpc.cod.runsheets.key() }), qc.invalidateQueries({ queryKey: orpc.cod.detail.key() }), qc.invalidateQueries({ queryKey: orpc.cod.report.key() })]); } });
+  const selected = (runs.data ?? []).find((r) => r.id === selectedId); const cents = parseRupeesToCents(amount); const canSubmit = Boolean(selectedId && cents && cents > 0 && detail.data && cents <= detail.data.totals.remainingCents && (method !== "others" || remark.trim()));
+  return <Screen><ScreenHeader title="Settlement" subtitle="Select a runsheet and submit the amount handed to the hub." />
+    {message ? <Panel><Body color={colors.statusGood}>{message}</Body></Panel> : null}
+    <Panel><Label>TODAY’S RUNSHEETS</Label>{runs.isPending ? <ActivityIndicator color={colors.primary} /> : runs.isError ? <Body color={colors.statusWarn}>{apiMessage(runs.error, "Runsheets could not be loaded.")}</Body> : (runs.data ?? []).length === 0 ? <Empty title="No runsheets today" detail="Runsheets assigned to you will appear here." /> : (runs.data ?? []).map((run) => <Pressable key={run.id} onPress={() => setSelectedId(run.id)} style={[styles.row, { borderBottomColor: colors.border, backgroundColor: selectedId === run.id ? colors.secondary : "transparent" }]}><View style={styles.flex}><Title>{run.code}</Title><Small>{run.status} · {run.riderName ?? "Assigned rider"}</Small><Small>{run.settledCents ? `${money(run.settledCents)} submitted/settled` : "No settlement submitted"}</Small></View><Body>{selectedId === run.id ? "Selected" : "Select"}</Body></Pressable>)}</Panel>
+    {detail.isPending && selectedId ? <ActivityIndicator color={colors.primary} /> : null}{detail.isError ? <Panel><Body color={colors.statusWarn}>{apiMessage(detail.error, "Runsheet detail could not be loaded.")}</Body></Panel> : null}{detail.data ? <Card style={{ borderColor: colors.primary }}><Label color={colors.primary}>SELECTED RUNSHEET</Label><Title>{selected?.code ?? detail.data.runsheet.code}</Title><Small>{detail.data.items.length} parcels · Remaining {money(detail.data.totals.remainingCents)}</Small><View style={styles.summary}><Mono>{money(detail.data.totals.codCents)}</Mono><Small>COD</Small><Mono>{money(detail.data.totals.deliveryCents)}</Mono><Small>Delivery</Small><Mono>{money(detail.data.totals.additionalCents)}</Mono><Small>Additional</Small></View><Button title="Submit settlement" onPress={() => setModal(true)} disabled={detail.data.totals.remainingCents <= 0} /></Card> : null}
+    <Modal visible={modal} transparent animationType="slide" onRequestClose={() => setModal(false)}><View style={styles.backdrop}><View style={[styles.sheet, { backgroundColor: colors.card }]}><Title>Submit settlement</Title><Small>{selected?.code ?? "Selected runsheet"} · Remaining {money(detail.data?.totals.remainingCents)}</Small><Input label="Amount (Rs.)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" error={amount && cents === null ? "Enter a valid amount." : null} /><Label>PAYMENT METHOD</Label><View style={styles.methods}>{methods.map((item) => <Pressable key={item.value} onPress={() => setMethod(item.value)} style={[styles.method, { borderColor: method === item.value ? colors.primary : colors.border, backgroundColor: method === item.value ? colors.secondary : colors.surface }]}><Body>{item.label}</Body></Pressable>)}</View>{method === "others" ? <Input label="Remark (required)" value={remark} onChangeText={setRemark} placeholder="Explain the payment method" multiline /> : null}{submit.isError ? <Body color={colors.statusWarn}>{apiMessage(submit.error, "Settlement submission failed.")}</Body> : null}<View style={styles.actions}><Button title="Cancel" variant="secondary" onPress={() => setModal(false)} style={{ flex: 1 }} /><Button title="Submit" loading={submit.isPending} disabled={!canSubmit} onPress={() => selectedId && cents && submit.mutate({ runsheetId: selectedId, clientId: newClientId(), paymentMethod: method, amountCents: cents, remark: remark.trim() || undefined })} style={{ flex: 1 }} /></View></View></View></Modal>
   </Screen>;
 }
-
-const styles = StyleSheet.create({ flex: { flex: 1 }, amount: { fontSize: 28, marginVertical: 8 }, row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(128,128,128,.3)" }, right: { alignItems: "flex-end" } });
+const styles = StyleSheet.create({ flex: { flex: 1 }, row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderRadius: 10 }, summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 14 }, backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,.45)" }, sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 14 }, methods: { gap: 8 }, method: { minHeight: 48, borderWidth: 1, borderRadius: 12, justifyContent: "center", paddingHorizontal: 14 }, actions: { flexDirection: "row", gap: 10 } });

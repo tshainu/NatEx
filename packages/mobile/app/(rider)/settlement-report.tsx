@@ -1,38 +1,28 @@
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
-import { useQuery } from "@tanstack/react-query";
-import { Card, Empty, Panel } from "../../components/natex/card";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/natex/button";
+import { Card, Empty, Panel } from "../../components/natex/card";
 import { Screen, ScreenHeader } from "../../components/natex/screen";
-import { Body, Label, Mono, Small, Title } from "../../components/natex/text";
+import { Body, Label, Mono, Small } from "../../components/natex/text";
 import { apiMessage, orpc } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
 import { useColors } from "../../hooks/use-colors";
-import { money } from "../../lib/format";
+import { colomboToday, date, money } from "../../lib/format";
 
-function isoDate(value: Date) { return value.toISOString().slice(0, 10); }
-function dateValue(value: string) { return new Date(`${value}T12:00:00`); }
-function startOfToday() { return isoDate(new Date()); }
+const iso = (value: Date) => value.toISOString().slice(0, 10);
+const addDays = (value: string, amount: number) => { const next = new Date(`${value}T12:00:00`); next.setDate(next.getDate() + amount); return iso(next); };
 
+type Preset = "today" | "yesterday" | "week" | "month" | "custom";
 export default function RiderSettlementReportScreen() {
-  const colors = useColors();
-  const { user } = useAuth();
-  const [from, setFrom] = React.useState(startOfToday());
-  const [to, setTo] = React.useState(startOfToday());
-  const [draftFrom, setDraftFrom] = React.useState(from);
-  const [draftTo, setDraftTo] = React.useState(to);
-  const [picker, setPicker] = React.useState<"from" | "to" | null>(null);
-  const report = useQuery({ ...orpc.cod.myUndeposited.queryOptions({ input: { riderId: user?.id } }), enabled: Boolean(user?.id) });
-  const apply = () => { if (draftFrom <= draftTo) { setFrom(draftFrom); setTo(draftTo); } };
-
-  return <Screen>
-    <ScreenHeader title="Settlement report" subtitle="Collections currently awaiting hub settlement" />
-    <Card><Label>DATE FILTER</Label><View style={styles.range}><DateField label="From" value={draftFrom} onPress={() => setPicker("from")} /><DateField label="To" value={draftTo} onPress={() => setPicker("to")} /></View><Button title="Apply date range" variant="secondary" onPress={apply} /></Card>
-    <Panel><Small>{from} to {to}</Small>{report.isPending ? <ActivityIndicator color={colors.primary} /> : report.isError ? <Body color={colors.statusWarn}>{apiMessage(report.error, "Settlement report could not be loaded.")}</Body> : (report.data ?? []).length === 0 ? <Empty title="No outstanding collections" detail="Your unsettled collections will appear here after delivery." /> : <>{(report.data ?? []).map((entry) => <View key={entry.id} style={styles.row}><View style={styles.flex}><Body>{entry.awb ?? entry.id}</Body><Small>{entry.merchantId ?? "Merchant not recorded"} · {entry.ts ? new Date(entry.ts).toLocaleDateString() : "—"}</Small></View><Mono>{money(entry.amountCents)}</Mono></View>)}<Small style={styles.note}>This report currently shows the existing COD ledger entries. Runsheet-level settlement confirmation and delivery-charge allocation will be connected through the hub settlement workflow.</Small></>}</Panel>
-    {picker ? <DateTimePicker value={dateValue(picker === "from" ? draftFrom : draftTo)} mode="date" display="calendar" maximumDate={new Date()} onChange={(event: DateTimePickerEvent, selected?: Date) => { if (event.type === "set" && selected) { const next = isoDate(selected); if (picker === "from") setDraftFrom(next); else setDraftTo(next); } setPicker(null); }} /> : null}
-  </Screen>;
+  const colors = useColors(); const qc = useQueryClient(); const today = colomboToday();
+  const [preset, setPreset] = React.useState<Preset>("today"); const [from, setFrom] = React.useState(today); const [to, setTo] = React.useState(today); const [draftFrom, setDraftFrom] = React.useState(today); const [draftTo, setDraftTo] = React.useState(today); const [picker, setPicker] = React.useState<"from" | "to" | null>(null);
+  const range = preset === "today" ? { from: today, to: today } : preset === "yesterday" ? { from: addDays(today, -1), to: addDays(today, -1) } : preset === "week" ? { from: addDays(today, -6), to: today } : preset === "month" ? { from: `${today.slice(0, 8)}01`, to: today } : { from, to };
+  const report = useQuery(orpc.cod.report.queryOptions({ input: { from: range.from, to: range.to } }));
+  const rows = report.data?.rows ?? []; const sums = report.data?.sums;
+  const choose = (next: Preset) => { setPreset(next); if (next === "custom") { setFrom(draftFrom); setTo(draftTo); } };
+  return <Screen><ScreenHeader title="Settlement report" subtitle="Track submitted and confirmed handovers by date." /><Card><Label>DATE FILTER</Label><View style={styles.chips}>{([['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week'], ['month', 'This month'], ['custom', 'Custom']] as const).map(([value, label]) => <Pressable key={value} onPress={() => choose(value)} style={[styles.chip, { borderColor: preset === value ? colors.primary : colors.border, backgroundColor: preset === value ? colors.secondary : colors.surface }]}><Small>{label}</Small></Pressable>)}</View>{preset === "custom" ? <><View style={styles.range}><DateField label="From" value={draftFrom} onPress={() => setPicker("from")} /><DateField label="To" value={draftTo} onPress={() => setPicker("to")} /></View><Button title="Apply date range" variant="secondary" onPress={() => { if (draftFrom <= draftTo) { setFrom(draftFrom); setTo(draftTo); } }} /></> : null}</Card><Card><Small>{range.from} to {range.to}</Small><View style={styles.totals}><Total label="Confirmed" value={money(sums?.settledCents)} /><Total label="Submitted" value={money(sums?.submittedCents)} /><Total label="Remaining" value={money(sums?.remainingCents)} /><Total label="COD / delivery / additional" value={`${money(sums?.codCents)} / ${money(sums?.deliveryCents)} / ${money(sums?.additionalCents)}`} /></View></Card><Panel>{report.isPending ? <ActivityIndicator color={colors.primary} /> : report.isError ? <Body color={colors.statusWarn}>{apiMessage(report.error, "Settlement report could not be loaded.")}</Body> : !rows.length ? <Empty title="No settlement records" detail="Submitted or confirmed handovers for this period will appear here." /> : rows.map((row) => <View key={row.id} style={[styles.row, { borderBottomColor: colors.border }]}><View style={styles.flex}><Body>{row.runsheetCode}</Body><Small>{row.riderName ?? row.riderId} · {date(row.submittedAt)}</Small><Small>{row.remark ?? "No remark"}</Small></View><View style={styles.right}><Mono>{money(row.settledCents)}</Mono><Small color={row.status === "confirmed" ? colors.statusGood : row.status === "rejected" ? colors.statusWarn : colors.primary}>{row.status}</Small></View></View>)}</Panel>{report.data?.items?.length ? <Panel><Label>PARCEL DETAIL</Label>{report.data.items.map((item, index) => <View key={`${item.settlementId}-${item.runsheetItemId}-${index}`} style={[styles.row, { borderBottomColor: colors.border }]}><View style={styles.flex}><Body>{item.awb}</Body><Small>{item.merchantName ?? item.merchantId ?? "Merchant not recorded"}</Small></View><View style={styles.right}><Mono>{money(item.settledCents)}</Mono><Small>of {money(item.codAmountCents + item.deliveryChargeCents + item.additionalChargeCents)}</Small></View></View>)}</Panel> : null}{picker ? <DateTimePicker value={new Date(`${picker === "from" ? draftFrom : draftTo}T12:00:00`)} mode="date" display="calendar" maximumDate={new Date()} onChange={(event: DateTimePickerEvent, selected?: Date) => { if (event.type === "set" && selected) { const next = iso(selected); if (picker === "from") setDraftFrom(next); else setDraftTo(next); } setPicker(null); }} /> : null}<Button title="Refresh report" variant="secondary" onPress={() => void qc.invalidateQueries({ queryKey: orpc.cod.report.key() })} /></Screen>;
 }
-
-function DateField({ label, value, onPress }: { label: string; value: string; onPress: () => void }) { const colors = useColors(); return <Pressable onPress={onPress} style={[styles.dateField, { borderColor: colors.border, backgroundColor: colors.surface }]}><Small>{label}</Small><Body>{value}</Body></Pressable>; }
-const styles = StyleSheet.create({ flex: { flex: 1 }, range: { flexDirection: "row", gap: 10 }, dateField: { flex: 1, minHeight: 58, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, justifyContent: "center" }, row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(128,128,128,.3)" }, note: { marginTop: 14 } });
+function Total({ label, value }: { label: string; value: string }) { return <View style={styles.total}><Small>{label}</Small><Mono>{value}</Mono></View>; }
+function DateField({ label, value, onPress }: { label: string; value: string; onPress: () => void }) { const colors = useColors(); return <Pressable onPress={onPress} style={[styles.date, { borderColor: colors.border, backgroundColor: colors.surface }]}><Small>{label}</Small><Body>{value}</Body></Pressable>; }
+const styles = StyleSheet.create({ flex: { flex: 1 }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 12 }, chip: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 9 }, range: { flexDirection: "row", gap: 10, marginBottom: 12 }, date: { flex: 1, minHeight: 56, borderWidth: 1, borderRadius: 12, padding: 10, justifyContent: "center" }, totals: { flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 14 }, total: { minWidth: "45%", gap: 4 }, row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth }, right: { alignItems: "flex-end" } });

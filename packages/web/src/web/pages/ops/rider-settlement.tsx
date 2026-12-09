@@ -1,38 +1,65 @@
-import { useQuery } from "@tanstack/react-query";
-import { client, apiMessage } from "@/lib/api";
+import * as React from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { client, apiMessage, orpc } from "@/lib/api";
 import { dateTime, money } from "@/lib/format";
-import { Page, Card } from "@/components/natex/page";
-import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
+import { Page, Card, ErrorNote } from "@/components/natex/page";
+import { Button } from "@/components/ui/button";
+import { Input, Textarea, Field } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Dialog } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 
-type RiderCash = Awaited<ReturnType<typeof client.cod.riderCashBoard>>[number];
-
-const columns: Column<RiderCash>[] = [
-  {
-    key: "rider",
-    header: "Rider",
-    width: "w-[220px]",
-    cell: (row) => <><span className="font-medium">{row.riderName ?? "Unnamed rider"}</span><br /><MonoCell>{row.riderId}</MonoCell></>,
-  },
-  { key: "branch", header: "Hub", cell: (row) => row.branchId ?? "—" },
-  { key: "collected", header: "Collected", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.collectedCents) },
-  { key: "deposited", header: "Deposited", align: "right", className: "font-mono tabular-nums", cell: (row) => money(row.depositedCents) },
-  { key: "balance", header: "Current balance", align: "right", className: "font-mono font-semibold tabular-nums", cell: (row) => money(row.liabilityCents) },
-  { key: "last", header: "Last collection", cell: (row) => row.lastCollectAt ? dateTime(row.lastCollectAt) : "—" },
-  { key: "status", header: "Status", cell: (row) => row.overCeiling ? <span className="font-semibold text-status-warn">Over cash ceiling</span> : <span className="text-status-ok">Within cash ceiling</span> },
-];
+const today = () => new Date().toISOString().slice(0, 10);
+const methodLabel = (value: string) => value === "bank_deposited" ? "Bank deposited" : value === "hub_settle" ? "Hub settle" : "Others";
 
 export default function OpsRiderSettlement() {
-  const board = useQuery({ queryKey: ["cod", "riderCashBoard"], queryFn: () => client.cod.riderCashBoard({}) });
-  const rows = board.data ?? [];
-  const total = rows.reduce((sum, row) => sum + row.liabilityCents, 0);
+  const qc = useQueryClient();
+  const [tab, setTab] = React.useState<"pending" | "report">("pending");
+  const [riderId, setRiderId] = React.useState("");
+  const [runsheetId, setRunsheetId] = React.useState("");
+  const [from, setFrom] = React.useState(today());
+  const [to, setTo] = React.useState(today());
+  const [decision, setDecision] = React.useState<{ id: string; action: "confirmed" | "rejected" } | null>(null);
+  const [reason, setReason] = React.useState("");
 
-  return <Page title="Rider Settlement" description="Operations view of rider cash currently awaiting handover to the hub.">
-    <Card className="mb-4 border-brand/25 bg-brand/5">
-      <p className="text-[13px] leading-relaxed text-muted-foreground">
-        This is a read-only balance view using the existing COD ledger. Runsheet selection, parcel-level delivery-charge allocation, payment method capture, hub confirmation, and audit history will be enabled only through the dedicated settlement workflow.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-5 text-sm"><span>Riders carrying cash <b className="font-mono">{rows.length}</b></span><span>Total current balance <b className="font-mono">{money(total)}</b></span></div>
+  const riders = useQuery({ ...orpc.identity.listRiders.queryOptions(), staleTime: 300_000 });
+  const runsheets = useQuery({ ...orpc.cod.runsheets.queryOptions({ input: { from: from || undefined, to: to || undefined } }), enabled: from <= to });
+  const detail = useQuery({ ...orpc.cod.detail.queryOptions({ input: { runsheetId } }), enabled: Boolean(runsheetId) });
+  const pending = useQuery({ ...orpc.cod.report.queryOptions({ input: { from: from || undefined, to: to || undefined, riderId: riderId || undefined, runsheetId: runsheetId || undefined, status: "submitted" } }), enabled: from <= to });
+  const report = useQuery({ ...orpc.cod.report.queryOptions({ input: { from: from || undefined, to: to || undefined, riderId: riderId || undefined, runsheetId: runsheetId || undefined } }), enabled: tab === "report" && from <= to });
+  const decide = useMutation({ mutationFn: (input: { id: string; decision: "confirmed" | "rejected"; reason?: string }) => client.cod.decide({ settlementId: input.id, decision: input.decision, reason: input.reason }), onSuccess: async () => { setDecision(null); setReason(""); await Promise.all([qc.invalidateQueries({ queryKey: orpc.cod.report.key() }), qc.invalidateQueries({ queryKey: orpc.cod.runsheets.key() }), qc.invalidateQueries({ queryKey: orpc.cod.detail.key() })]); } });
+
+  const selectedRun = (runsheets.data ?? []).find((run) => run.id === runsheetId);
+  const rows = tab === "pending" ? (pending.data?.rows ?? []) : (report.data?.rows ?? []);
+  const sums = tab === "pending" ? pending.data?.sums : report.data?.sums;
+  const invalid = from > to;
+
+  return <Page title="Rider Settlement" description="Review submitted rider handovers, inspect parcel allocation, and confirm or reject settlements.">
+    <div className="mb-4 flex gap-1 rounded-lg border border-border bg-muted/30 p-1" role="tablist">
+      {([['pending', 'Pending settlements'], ['report', 'Settlement report']] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`rounded-md px-3 py-2 text-sm font-medium ${tab === value ? "bg-card shadow-sm" : "text-muted-foreground"}`}>{label}</button>)}
+    </div>
+    <Card title="Settlement filters" description="Only riders and runsheets returned by the authorized server scope are available.">
+      <div className="grid gap-3 md:grid-cols-4">
+        <Field label="Rider"><Select value={riderId} onChange={(e) => { setRiderId(e.target.value); setRunsheetId(""); }}><option value="">All authorized riders</option>{(riders.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name} · {r.id}</option>)}</Select></Field>
+        <Field label="Runsheet"><Select value={runsheetId} onChange={(e) => setRunsheetId(e.target.value)}><option value="">All runsheets</option>{(runsheets.data ?? []).filter((r) => !riderId || r.riderId === riderId).map((r) => <option key={r.id} value={r.id}>{r.code} · {r.riderName ?? r.riderId}</option>)}</Select></Field>
+        <Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="To"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      {invalid ? <ErrorNote>Choose a start date on or before the end date.</ErrorNote> : null}
     </Card>
-    <DataTable columns={columns} rows={rows} rowKey={(row) => row.riderId} loading={board.isPending} error={board.isError ? apiMessage(board.error, "The rider settlement balances could not be loaded.") : null} emptyTitle="No rider balances found" emptyDescription="Rider COD collections in this authorized operations scope will appear here." exportFilename="natex-rider-settlement-balances.csv" />
+    <div className="mt-4 grid gap-3 sm:grid-cols-4">{[["Settled", sums?.settledCents], ["Submitted", sums?.submittedCents], ["Remaining", sums?.remainingCents], ["COD / delivery / additional", `${money(sums?.codCents ?? 0)} / ${money(sums?.deliveryCents ?? 0)} / ${money(sums?.additionalCents ?? 0)}`]].map(([label, value]) => <Card key={String(label)} className="p-3"><p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p><p className="mt-1 font-mono text-lg font-semibold">{typeof value === "number" ? money(value) : value}</p></Card>)}</div>
+    {tab === "pending" && runsheetId && detail.data ? <Card className="mt-4" title={`Parcel allocation · ${selectedRun?.code ?? runsheetId}`} description="Settlement amounts are allocated by the server in parcel order."><ParcelTable items={detail.data.items} /></Card> : null}
+    <Card className="mt-4" title={tab === "pending" ? "Awaiting hub decision" : "Settlement history"}>
+      {pending.isPending || report.isPending ? <p className="py-8 text-center text-sm text-muted-foreground">Loading settlements…</p> : pending.isError || report.isError ? <ErrorNote>{apiMessage((pending.error ?? report.error), "Settlements could not be loaded.")}</ErrorNote> : !rows.length ? <p className="py-8 text-center text-sm text-muted-foreground">{tab === "pending" ? "No submitted settlements match these filters." : "No settlement records match these filters."}</p> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-[13px]"><thead><tr className="border-b text-[11px] uppercase text-muted-foreground"><th className="p-2">Runsheet / rider</th><th className="p-2">Submitted</th><th className="p-2">Amount</th><th className="p-2">Payment</th><th className="p-2">Remark</th><th className="p-2">Status</th><th className="p-2">Actions</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className="border-b border-border/60"><td className="p-2"><span className="font-medium">{row.runsheetCode}</span><span className="block text-xs text-muted-foreground">{row.riderName ?? row.riderId}</span></td><td className="p-2">{dateTime(row.submittedAt)}</td><td className="p-2 font-mono font-semibold">{money(row.settledCents)}</td><td className="p-2">{methodLabel(row.paymentMethod)}</td><td className="max-w-[220px] p-2 text-muted-foreground">{row.remark ?? "—"}</td><td className="p-2"><Badge variant={row.status === "confirmed" ? "good" : row.status === "submitted" ? "brand" : "muted"}>{row.status}</Badge></td><td className="p-2">{row.status === "submitted" ? <div className="flex gap-2"><Button size="sm" onClick={() => setDecision({ id: row.id, action: "confirmed" })}>Confirm</Button><Button size="sm" variant="destructive" onClick={() => setDecision({ id: row.id, action: "rejected" })}>Reject</Button></div> : row.rejectionReason ?? "—"}</td></tr>)}</tbody></table></div>}
+    </Card>
+    <Dialog open={Boolean(decision)} onOpenChange={(open) => { if (!open) { setDecision(null); setReason(""); } }} title={decision?.action === "rejected" ? "Reject settlement" : "Confirm settlement"} description={decision?.action === "rejected" ? "A reason is required and will be recorded in the audit history." : "Confirm that the amount and payment method have been checked against the hub handover."}>
+      {decision?.action === "rejected" ? <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for rejection" className="min-h-[100px]" /> : <p className="text-sm text-muted-foreground">This action cannot be undone from this screen.</p>}
+      <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setDecision(null)}>Cancel</Button><Button variant={decision?.action === "rejected" ? "destructive" : "default"} pending={decide.isPending} disabled={decision?.action === "rejected" && !reason.trim()} onClick={() => decision && decide.mutate({ id: decision.id, decision: decision.action, reason: reason.trim() || undefined })}>{decision?.action === "rejected" ? "Reject settlement" : "Confirm settlement"}</Button></div>
+      {decide.isError ? <ErrorNote>{apiMessage(decide.error, "Settlement decision failed.")}</ErrorNote> : null}
+    </Dialog>
   </Page>;
+}
+
+function ParcelTable({ items }: { items: Array<{ awb: string; merchantName: string | null; codAmountCents: number; deliveryChargeCents: number; additionalChargeCents: number; codIncludesDeliveryCharge: boolean; settledCents: number; remainingCents: number }> }) {
+  return <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-[12px]"><thead><tr className="border-b text-[11px] uppercase text-muted-foreground">{["AWB", "Merchant", "COD", "Delivery", "Additional", "COD includes delivery", "Settled", "Remaining"].map((h) => <th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{items.map((item) => <tr key={item.awb} className="border-b border-border/60"><td className="p-2 font-mono">{item.awb}</td><td className="p-2">{item.merchantName ?? "—"}</td><td className="p-2 font-mono">{money(item.codAmountCents)}</td><td className="p-2 font-mono">{money(item.deliveryChargeCents)}</td><td className="p-2 font-mono">{money(item.additionalChargeCents)}</td><td className="p-2">{item.codIncludesDeliveryCharge ? "Yes" : "No"}</td><td className="p-2 font-mono">{money(item.settledCents)}</td><td className="p-2 font-mono font-semibold">{money(item.remainingCents)}</td></tr>)}</tbody></table></div>;
 }

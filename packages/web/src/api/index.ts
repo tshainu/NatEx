@@ -5,6 +5,7 @@ import { startNightly } from "./jobs/nightly";
 import { recordDeliveryReceipt, startWorker } from "./jobs/worker";
 import { cod } from "./routes/cod";
 import { codReport } from "./routes/cod-report";
+import { riderSettlement } from "./routes/rider-settlement";
 import { collection } from "./routes/collection";
 import { dashboard } from "./routes/dashboard";
 import { delivery } from "./routes/delivery";
@@ -79,7 +80,7 @@ export const router = {
   ndr,
   notifications,
   smsPlatform,
-  cod: { ...cod, ...codReport },
+  cod: { ...cod, ...codReport, ...riderSettlement },
   finance,
   freight,
   hr: { ...hrEmployees, ...hrDocuments, ...hrTimesheets, ...hrLeave, ...hrPayroll, ...hrCalendar, ...hrTermination, ...hrAttendance },

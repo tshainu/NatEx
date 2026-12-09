@@ -6,8 +6,8 @@ import { runsheet, runsheetItem } from "../database/schema/delivery";
 import { parcel } from "../database/schema/parcels";
 import { freightCharge } from "../database/schema/freight";
 import { merchant } from "../database/schema/merchants";
-import { codEntry, codSettlement, codSettlementLine } from "../database/schema/cod";
-import { and, asc, eq, gte, inArray, lte, lt, like, or, sql } from "drizzle-orm";
+import { codEntry, codSettlement, codSettlementLine, riderSettlement, riderSettlementItem } from "../database/schema/cod";
+import { and, asc, desc, eq, gte, inArray, lte, lt, like, or, sql } from "drizzle-orm";
 import * as codService from "../modules/cod/service";
 import * as parcelsService from "../modules/parcels/service";
 import { errors } from "../shared/errors";
@@ -145,6 +145,39 @@ export const riderReport = riderReportProc
       .where(and(...filters, eq(runsheetItem.state, "delivered"))).groupBy(runsheet.riderId, runsheet.branchId);
     const deliveredByKey = new Map(delivered.map((row) => [`${row.riderId}:${row.branchId}`, row]));
 
+    const settlementFrom = new Date(`${input.enteredFrom}T00:00:00+05:30`);
+    const settlementToExclusive = new Date(`${input.enteredTo}T00:00:00+05:30`);
+    settlementToExclusive.setUTCDate(settlementToExclusive.getUTCDate() + 1);
+    const settlementFilters = [gte(riderSettlement.submittedAt, settlementFrom), lt(riderSettlement.submittedAt, settlementToExclusive), sql`${riderSettlement.status} <> 'rejected'`];
+    if (input.branchId) settlementFilters.push(eq(riderSettlement.branchId, input.branchId));
+    else if (authorizedBranchIds !== null) settlementFilters.push(inArray(riderSettlement.branchId, authorizedBranchIds));
+    if (principal.role === "rider") settlementFilters.push(eq(riderSettlement.riderId, principal.userId));
+    else if (input.riderId) settlementFilters.push(eq(riderSettlement.riderId, input.riderId));
+    const settlementRows = await db.select({ id: riderSettlement.id, riderId: riderSettlement.riderId, riderName: riderSettlement.riderName, branchId: riderSettlement.branchId, status: riderSettlement.status, settledCents: riderSettlement.settledCents, submittedAt: riderSettlement.submittedAt })
+      .from(riderSettlement).where(and(...settlementFilters));
+    const settlementByKey = new Map<string, { confirmedCents: number; pendingCents: number; remainingCents: number; riderName: string }>();
+    for (const settlement of settlementRows) {
+      const key = `${settlement.riderId}:${settlement.branchId}`;
+      const current = settlementByKey.get(key) ?? { confirmedCents: 0, pendingCents: 0, remainingCents: 0, riderName: settlement.riderName };
+      if (settlement.status === "confirmed") current.confirmedCents += Number(settlement.settledCents ?? 0);
+      else if (settlement.status === "submitted") current.pendingCents += Number(settlement.settledCents ?? 0);
+      settlementByKey.set(key, current);
+    }
+    if (settlementRows.length) {
+      const latestItems = await db.select({ runsheetItemId: riderSettlementItem.runsheetItemId, remainingCents: riderSettlementItem.remainingCents, riderId: riderSettlement.riderId, branchId: riderSettlement.branchId, submittedAt: riderSettlement.submittedAt })
+        .from(riderSettlementItem).innerJoin(riderSettlement, eq(riderSettlement.id, riderSettlementItem.settlementId))
+        .where(and(inArray(riderSettlementItem.settlementId, settlementRows.map((row) => row.id)), sql`${riderSettlement.status} <> 'rejected'`))
+        .orderBy(riderSettlementItem.runsheetItemId, desc(riderSettlement.submittedAt));
+      const seenItems = new Set<string>();
+      for (const item of latestItems) {
+        if (seenItems.has(item.runsheetItemId)) continue;
+        seenItems.add(item.runsheetItemId);
+        const key = `${item.riderId}:${item.branchId}`;
+        const current = settlementByKey.get(key);
+        if (current) current.remainingCents += Math.max(0, Number(item.remainingCents ?? 0));
+      }
+    }
+
     const allBranches = await listBranches({ includeInactive: true });
     const labelById = new Map(allBranches.map((branch) => [branch.id, `${branch.code} · ${branch.name}`]));
     const rows = grouped.map((row) => {
@@ -158,8 +191,16 @@ export const riderReport = riderReportProc
       const counterPaidCents = Number(deliveredRow?.counterPaidCents ?? 0);
       const balanceCents = Math.max(0, expectedCents - collectedCents);
       const unpaidDeliveryChargesCents = Math.max(0, deliveryChargeExpectedCents - freightCollectedCents);
-      return { riderId: row.riderId, riderName: row.riderName, branchId: row.branchId, branchName: labelById.get(row.branchId) ?? row.branchId, deliveredWeightGrams, deliveryChargeExpectedCents, additionalHandlingExpectedCents, counterPaidCents, expectedCents, collectedCents, totalExpectedCollectionCents: expectedCents + deliveryChargeExpectedCents, totalCollectedCollectionCents: collectedCents + freightCollectedCents, balanceCents, deliveryChargeCollectedCents: freightCollectedCents, unpaidDeliveryChargesCents, totalOutstandingCents: balanceCents + unpaidDeliveryChargesCents };
+      const settlement = settlementByKey.get(`${row.riderId}:${row.branchId}`) ?? { confirmedCents: 0, pendingCents: 0, remainingCents: 0 };
+      return { riderId: row.riderId, riderName: row.riderName, branchId: row.branchId, branchName: labelById.get(row.branchId) ?? row.branchId, deliveredWeightGrams, deliveryChargeExpectedCents, additionalHandlingExpectedCents, counterPaidCents, expectedCents, collectedCents, totalExpectedCollectionCents: expectedCents + deliveryChargeExpectedCents, totalCollectedCollectionCents: collectedCents + freightCollectedCents, balanceCents, deliveryChargeCollectedCents: freightCollectedCents, unpaidDeliveryChargesCents, totalOutstandingCents: balanceCents + unpaidDeliveryChargesCents, riderSettlementConfirmedCents: settlement.confirmedCents, riderSettlementPendingCents: settlement.pendingCents, riderSettlementRemainingCents: settlement.remainingCents };
     });
+    for (const [key, settlement] of settlementByKey) {
+      if (rows.some((row) => `${row.riderId}:${row.branchId}` === key)) continue;
+      const [riderId, branchId] = key.split(":");
+      if (!riderId || !branchId || (search && !(`${settlement.riderName} ${riderId}`).toLowerCase().includes(search.toLowerCase()))) continue;
+      rows.push({ riderId, riderName: settlement.riderName, branchId, branchName: labelById.get(branchId) ?? branchId, deliveredWeightGrams: 0, deliveryChargeExpectedCents: 0, additionalHandlingExpectedCents: 0, counterPaidCents: 0, expectedCents: 0, collectedCents: 0, totalExpectedCollectionCents: 0, totalCollectedCollectionCents: 0, balanceCents: 0, deliveryChargeCollectedCents: 0, unpaidDeliveryChargesCents: 0, totalOutstandingCents: 0, riderSettlementConfirmedCents: settlement.confirmedCents, riderSettlementPendingCents: settlement.pendingCents, riderSettlementRemainingCents: settlement.remainingCents });
+    }
+    rows.sort((a, b) => a.riderName.localeCompare(b.riderName) || a.riderId.localeCompare(b.riderId));
     const totals = rows.reduce((sum, row) => ({
       deliveredWeightGrams: sum.deliveredWeightGrams + row.deliveredWeightGrams,
       deliveryChargeExpectedCents: sum.deliveryChargeExpectedCents + row.deliveryChargeExpectedCents,
@@ -172,7 +213,10 @@ export const riderReport = riderReportProc
       balanceCents: sum.balanceCents + row.balanceCents,
       deliveryChargeCollectedCents: sum.deliveryChargeCollectedCents + row.deliveryChargeCollectedCents,
       totalOutstandingCents: sum.totalOutstandingCents + row.totalOutstandingCents,
-    }), { deliveredWeightGrams: 0, deliveryChargeExpectedCents: 0, additionalHandlingExpectedCents: 0, counterPaidCents: 0, expectedCents: 0, collectedCents: 0, totalExpectedCollectionCents: 0, totalCollectedCollectionCents: 0, balanceCents: 0, deliveryChargeCollectedCents: 0, totalOutstandingCents: 0 });
+      riderSettlementConfirmedCents: sum.riderSettlementConfirmedCents + row.riderSettlementConfirmedCents,
+      riderSettlementPendingCents: sum.riderSettlementPendingCents + row.riderSettlementPendingCents,
+      riderSettlementRemainingCents: sum.riderSettlementRemainingCents + row.riderSettlementRemainingCents,
+    }), { deliveredWeightGrams: 0, deliveryChargeExpectedCents: 0, additionalHandlingExpectedCents: 0, counterPaidCents: 0, expectedCents: 0, collectedCents: 0, totalExpectedCollectionCents: 0, totalCollectedCollectionCents: 0, balanceCents: 0, deliveryChargeCollectedCents: 0, totalOutstandingCents: 0, riderSettlementConfirmedCents: 0, riderSettlementPendingCents: 0, riderSettlementRemainingCents: 0 });
     const pageSize = input.pageSize === 0 ? Math.max(rows.length, 1) : input.pageSize;
     const branches = allBranches.filter((branch) => authorizedBranchIds === null || authorizedBranchIds.includes(branch.id)).map((branch) => ({ id: branch.id, code: branch.code, name: branch.name, type: branch.type, parentHubId: branch.parentHubId }));
     return { rows: rows.slice((input.page - 1) * pageSize, input.page * pageSize), totals, riders: rows.map((row) => ({ id: row.riderId, name: row.riderName, branchId: row.branchId })), branches, page: input.page, pageSize, total: rows.length };
