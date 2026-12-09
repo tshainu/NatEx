@@ -31,9 +31,18 @@ export default function MerchantDashboard() {
   const pickups = usePickupCounts();
   const ndr = useNdrCounts();
   const [days, setDays] = React.useState(30);
-  const outlineColours = React.useMemo(() => {
-    const colours = ["#2563eb", "#7c3aed", "#059669", "#d97706", "#db2777", "#0891b2", "#65a30d", "#dc2626"];
-    return colours.sort(() => Math.random() - 0.5);
+  const outlineGradients = React.useMemo(() => {
+    const gradients = [
+      "linear-gradient(135deg, #2563eb, #06b6d4)",
+      "linear-gradient(135deg, #7c3aed, #ec4899)",
+      "linear-gradient(135deg, #059669, #84cc16)",
+      "linear-gradient(135deg, #d97706, #f43f5e)",
+      "linear-gradient(135deg, #0891b2, #6366f1)",
+      "linear-gradient(135deg, #db2777, #f97316)",
+      "linear-gradient(135deg, #65a30d, #14b8a6)",
+      "linear-gradient(135deg, #dc2626, #a855f7)",
+    ];
+    return gradients.sort(() => Math.random() - 0.5);
   }, []);
   const trends = useParcelTrends(days);
 
@@ -74,19 +83,19 @@ export default function MerchantDashboard() {
       {error ? <ErrorNote>{apiMessage(error, "Your dashboard could not be loaded.")}</ErrorNote> : null}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <MetricTile label="Booked today" value={s?.bookedToday ?? "—"} hint="Asia/Colombo calendar day" outlineColour={outlineColours[0]} />
+        <MetricTile label="Booked today" value={s?.bookedToday ?? "—"} hint="Asia/Colombo calendar day" outlineGradient={outlineGradients[0]} />
         <MetricTile
           label="Open shipments"
           value={s?.open ?? "—"}
           hint="Not yet delivered or returned"
           onClick={() => navigate("/merchant/parcels")}
-          outlineColour={outlineColours[1]}
+          outlineGradient={outlineGradients[1]}
         />
         <MetricTile
           label="COD to collect"
           value={s ? money(s.codOpenCents) : "—"}
           hint="Declared on open shipments"
-          outlineColour={outlineColours[2]}
+          outlineGradient={outlineGradients[2]}
         />
         <MetricTile
           label="Need your answer"
@@ -94,7 +103,7 @@ export default function MerchantDashboard() {
           hint="Failed deliveries (NDR)"
           accent={ndrOpen ? GROUP_COLOUR.warn : undefined}
           onClick={() => navigate("/merchant/ndr")}
-          outlineColour={outlineColours[3]}
+          outlineGradient={outlineGradients[3]}
         />
       </div>
 
@@ -124,20 +133,20 @@ export default function MerchantDashboard() {
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <MetricTile label="Delivered · 30 days" value={s?.last30d.delivered ?? "—"} outlineColour={outlineColours[4]} />
+        <MetricTile label="Delivered · 30 days" value={s?.last30d.delivered ?? "—"} outlineGradient={outlineGradients[4]} />
         <MetricTile
           label="COD on deliveries · 30 days"
           value={s ? money(s.last30d.deliveredCodCents) : "—"}
           hint="Declared amount — settlement is reported by Finance"
-          outlineColour={outlineColours[5]}
+          outlineGradient={outlineGradients[5]}
         />
-        <MetricTile label="Returns started · 30 days" value={s?.last30d.returnsStarted ?? "—"} outlineColour={outlineColours[6]} />
+        <MetricTile label="Returns started · 30 days" value={s?.last30d.returnsStarted ?? "—"} outlineGradient={outlineGradients[6]} />
         <MetricTile
           label={`Delivery success · ${days} days`}
           value={t ? (t.successPct === null ? "—" : `${t.successPct}%`) : "—"}
           hint="Delivered ÷ (delivered + failed attempts)"
           accent={t && t.successPct !== null ? GROUP_COLOUR.good : undefined}
-          outlineColour={outlineColours[7]}
+          outlineGradient={outlineGradients[7]}
         />
       </div>
 
