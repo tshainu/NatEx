@@ -812,3 +812,72 @@ export const codOpsAlert = sqliteTable(
     unique("cod_ops_alert_source_key").on(t.sourceKey),
   ],
 );
+
+/**
+ * A rider-to-hub settlement submission. This is separate from merchant payout
+ * settlements and from the COD deposit header because it must cover one
+ * runsheet, three traceable money components, and the rider's chosen handover
+ * method before a hub manager confirms receipt.
+ */
+export const riderSettlement = sqliteTable(
+  "rider_settlement",
+  {
+    id: text("id").primaryKey(),
+    code: text("code").notNull().unique(),
+    riderId: text("rider_id").notNull(),
+    riderName: text("rider_name").notNull(),
+    runsheetId: text("runsheet_id").notNull(),
+    runsheetCode: text("runsheet_code").notNull(),
+    branchId: text("branch_id").notNull(),
+    /** submitted | confirmed | rejected */
+    status: text("status").notNull().default("submitted"),
+    paymentMethod: text("payment_method").notNull(),
+    remark: text("remark"),
+    settledCents: integer("settled_cents").notNull(),
+    codSettledCents: integer("cod_settled_cents").notNull().default(0),
+    deliveryChargeSettledCents: integer("delivery_charge_settled_cents").notNull().default(0),
+    additionalChargeSettledCents: integer("additional_charge_settled_cents").notNull().default(0),
+    submittedById: text("submitted_by_id").notNull(),
+    submittedByName: text("submitted_by_name").notNull(),
+    submittedByRole: text("submitted_by_role").notNull(),
+    submittedAt: integer("submitted_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
+    confirmedById: text("confirmed_by_id"),
+    confirmedByName: text("confirmed_by_name"),
+    confirmedAt: integer("confirmed_at", { mode: "timestamp" }),
+    rejectionReason: text("rejection_reason"),
+    /** Client-generated key; retrying the same handover must not duplicate it. */
+    clientId: text("client_id").unique(),
+  },
+  (t) => [
+    index("rider_settlement_rider_idx").on(t.riderId, t.submittedAt),
+    index("rider_settlement_runsheet_idx").on(t.runsheetId, t.submittedAt),
+    index("rider_settlement_branch_idx").on(t.branchId, t.submittedAt),
+    index("rider_settlement_status_idx").on(t.status),
+  ],
+);
+
+/** Immutable parcel-level snapshot attached to a rider settlement. */
+export const riderSettlementItem = sqliteTable(
+  "rider_settlement_item",
+  {
+    id: text("id").primaryKey(),
+    settlementId: text("settlement_id").notNull(),
+    runsheetItemId: text("runsheet_item_id").notNull(),
+    parcelId: text("parcel_id").notNull(),
+    awb: text("awb").notNull(),
+    merchantId: text("merchant_id"),
+    merchantName: text("merchant_name"),
+    codAmountCents: integer("cod_amount_cents").notNull().default(0),
+    deliveryChargeCents: integer("delivery_charge_cents").notNull().default(0),
+    additionalChargeCents: integer("additional_charge_cents").notNull().default(0),
+    /** Whether the customer-paid COD figure already includes delivery charge. */
+    deliveryChargeIncludedInCod: integer("delivery_charge_included_in_cod", { mode: "boolean" }).notNull().default(false),
+    settledCents: integer("settled_cents").notNull().default(0),
+    remainingCents: integer("remaining_cents").notNull().default(0),
+  },
+  (t) => [
+    index("rider_settlement_item_settlement_idx").on(t.settlementId),
+    index("rider_settlement_item_runsheet_item_idx").on(t.runsheetItemId),
+    index("rider_settlement_item_parcel_idx").on(t.parcelId),
+  ],
+);
