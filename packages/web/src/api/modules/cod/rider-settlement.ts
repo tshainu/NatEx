@@ -200,6 +200,28 @@ export async function submit(input: { runsheetId: string; clientId: string; paym
   });
 }
 
+/** Record cash received directly by a hub/operations manager. */
+export async function receive(input: { runsheetId: string; clientId: string; paymentMethod: PaymentMethod; amountCents: number; remark?: string | null }, actor: Principal) {
+  assertManager(actor);
+  validatePaymentMethod(input);
+  const sheet = await visibleRunsheet(input.runsheetId, actor);
+  const existing = await db.select({ id: riderSettlement.id }).from(riderSettlement).where(eq(riderSettlement.clientId, input.clientId)).limit(1);
+  if (existing[0]) return getSettlement(existing[0].id);
+  const detail = await getRunsheetDetail(sheet.id, actor);
+  const allocation = allocateSettlement(detail.items, input.amountCents);
+  const chosen = allocation.items;
+  const { codSettledCents, deliveryChargeSettledCents, additionalChargeSettledCents } = allocation.totals;
+  return db.transaction(async (tx) => {
+    const replay = await tx.select().from(riderSettlement).where(eq(riderSettlement.clientId, input.clientId)).limit(1);
+    if (replay[0]) return getSettlement(replay[0].id);
+    const id = prefixedId("rst");
+    const { result: [header] } = await insertWithFreshCode("rider_settlement", () => mintDocumentCode("RDS", colomboToday()), (code) => tx.insert(riderSettlement).values({ id, code, riderId: sheet.riderId, riderName: sheet.riderName, runsheetId: sheet.id, runsheetCode: sheet.code, branchId: sheet.branchId, status: "confirmed", paymentMethod: input.paymentMethod, remark: input.remark?.trim() || null, settledCents: input.amountCents, codSettledCents, deliveryChargeSettledCents, additionalChargeSettledCents, submittedById: actor.userId, submittedByName: actor.name, submittedByRole: actor.role, confirmedById: actor.userId, confirmedByName: actor.name, confirmedAt: new Date(), clientId: input.clientId }).returning());
+    await tx.insert(riderSettlementItem).values(chosen.map((item) => ({ id: prefixedId("rsi"), settlementId: id, runsheetItemId: item.runsheetItemId, parcelId: item.parcelId, awb: item.awb, merchantId: item.merchantId, merchantName: item.merchantName, codAmountCents: item.codAmountCents, deliveryChargeCents: item.deliveryChargeCents, additionalChargeCents: item.additionalChargeCents, deliveryChargeIncludedInCod: item.codIncludesDeliveryCharge, settledCents: item.settledCents, remainingCents: item.remainingCents })));
+    await auditInsert({ entity: "rider_settlement", entityId: id, action: "rider_settlement.received", actor, after: header }, tx);
+    return header!;
+  });
+}
+
 export async function getSettlement(id: string) {
   const [header] = await db.select().from(riderSettlement).where(eq(riderSettlement.id, id));
   if (!header) errors.notFound("Rider settlement");

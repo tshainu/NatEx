@@ -27,6 +27,14 @@ export const submit = settlementReadProc.input(z.object({
   return mutate(context, input, { route: "cod.riderSettlementSubmit", entity: "rider_settlement", entityId: (result) => (result as { id: string }).id, action: "rider_settlement.submitted", auditWrittenByHandler: true }, () => service.submit(input, context.principal));
 });
 
+export const receive = settlementManagerProc.input(z.object({
+  runsheetId: z.string().min(1),
+  clientId: z.string().min(1).max(200),
+  paymentMethod,
+  amountCents: z.number().int().positive(),
+  remark: z.string().max(1000).nullish(),
+})).handler(({ input, context }) => mutate(context, input, { route: "cod.riderSettlementReceive", entity: "rider_settlement", entityId: (result) => (result as { id: string }).id, action: "rider_settlement.received", auditWrittenByHandler: true }, () => service.receive(input, context.principal)));
+
 export const decide = settlementManagerProc.input(z.object({
   settlementId: z.string().min(1),
   decision: z.enum(["confirmed", "rejected"]),
@@ -41,4 +49,4 @@ export const report = settlementReadProc.input(z.object({
   status: z.enum(["submitted", "confirmed", "rejected"]).optional(),
 })).handler(({ input, context }) => service.report(context.principal, input));
 
-export const riderSettlement = { runsheets, detail, submit, decide, report };
+export const riderSettlement = { runsheets, detail, submit, receive, decide, report };
