@@ -11,7 +11,6 @@ import { orpc } from "../../lib/api";
 import { flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
 import { useAuth } from "../../lib/auth";
-import { registerRiderPushNotifications } from "../../lib/push-notifications";
 
 /**
  * §7 plumbing that must run on EVERY rider screen, not just the run list: a
@@ -38,7 +37,13 @@ function GpsDriver() {
   const clockedIn = Boolean(status.data?.openSession);
   const trackingRequired = clockedIn;
   useEffect(() => {
-    if (role === "rider") void registerRiderPushNotifications().catch(() => undefined);
+    if (role !== "rider") return;
+    const timer = setTimeout(() => {
+      void import("../../lib/push-notifications")
+        .then(({ registerRiderPushNotifications }) => registerRiderPushNotifications())
+        .catch(() => undefined);
+    }, 2500);
+    return () => clearTimeout(timer);
   }, [role]);
   useEffect(() => {
     if (!trackingRequired) {

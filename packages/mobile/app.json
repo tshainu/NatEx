@@ -3,14 +3,14 @@
     "name": "NX Official",
     "slug": "nx",
     "owner": "ax33s-team",
-    "version": "1.0.10",
+    "version": "1.0.11",
     "scheme": "runable-natex-pshh6q6",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/nx-official-icon.png",
     "android": {
       "package": "com.natex.rider",
-      "versionCode": 11,
+      "versionCode": 12,
       "adaptiveIcon": {
         "foregroundImage": "./assets/nx-official-icon.png",
         "backgroundColor": "#0758F4"
