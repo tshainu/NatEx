@@ -75,6 +75,9 @@ export const send = smsPlatformProc
 export const campaigns = smsPlatformProc
   .input(z.object({}))
   .handler(() => service.listCampaigns());
+export const deliveryHistory = smsPlatformProc
+  .input(z.object({}))
+  .handler(() => service.deliveryHistory());
 export const campaignRecipients = smsPlatformProc
   .input(z.object({ campaignId: z.string() }))
   .handler(({ input }) => service.listRecipients(input.campaignId));
@@ -173,6 +176,7 @@ export const smsPlatform = {
   customerSearch,
   send,
   campaigns,
+  deliveryHistory,
   campaignRecipients,
   templates,
   saveTemplate,

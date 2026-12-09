@@ -438,6 +438,55 @@ export async function listRecipients(campaignId: string) {
     .where(eq(smsPlatformRecipient.campaignId, campaignId))
     .orderBy(asc(smsPlatformRecipient.createdAt));
 }
+
+/**
+ * The shared SMS log is the authoritative delivery history for every SMS
+ * purpose, including OTP, POD, notifications, automatic messages and campaigns.
+ * Campaign recipient counters alone cannot represent those rows.
+ */
+export async function deliveryHistory() {
+  const [totalRow, statusRows, purposeRows, failureRows] = await Promise.all([
+    db.select({ count: sql<number>`count(*)` }).from(smsLog),
+    db
+      .select({ state: smsLog.state, count: sql<number>`count(*)` })
+      .from(smsLog)
+      .groupBy(smsLog.state)
+      .orderBy(smsLog.state),
+    db
+      .select({ purpose: smsLog.purpose, state: smsLog.state, count: sql<number>`count(*)` })
+      .from(smsLog)
+      .groupBy(smsLog.purpose, smsLog.state)
+      .orderBy(smsLog.purpose, smsLog.state),
+    db
+      .select({
+        id: smsLog.id,
+        toPhone: smsLog.toPhone,
+        purpose: smsLog.purpose,
+        state: smsLog.state,
+        reason: smsLog.rawResponse,
+        gatewayRef: smsLog.gatewayRef,
+        createdAt: smsLog.createdAt,
+      })
+      .from(smsLog)
+      .where(inArray(smsLog.state, ["failed", "undelivered"]))
+      .orderBy(desc(smsLog.createdAt))
+      .limit(100),
+  ]);
+
+  return {
+    total: Number(totalRow[0]?.count ?? 0),
+    byState: statusRows.map((row) => ({ state: row.state, count: Number(row.count) })),
+    byPurpose: purposeRows.map((row) => ({
+      purpose: row.purpose,
+      state: row.state,
+      count: Number(row.count),
+    })),
+    failures: failureRows.map((row) => ({
+      ...row,
+      reason: row.reason || (row.state === "undelivered" ? "Gateway reported undelivered." : "No gateway reason recorded."),
+    })),
+  };
+}
 async function ensureDefaults() {
   await db
     .insert(smsPlatformTemplate)

@@ -576,35 +576,80 @@ function Reports() {
   );
 }
 function History() {
-  const q = useQuery(orpc.smsPlatform.campaigns.queryOptions({ input: {} }));
+  const campaigns = useQuery(orpc.smsPlatform.campaigns.queryOptions({ input: {} }));
+  const history = useQuery(orpc.smsPlatform.deliveryHistory.queryOptions({ input: {} }));
+  const stateCount = (state: string) => history.data?.byState.find((row) => row.state === state)?.count ?? 0;
   return (
-    <Card
-      title="Delivery history"
-      description="Campaign-level monitoring; open a campaign in the future for recipient-level delivery receipts."
-    >
-      <div className="divide-y divide-border">
-        {q.data?.map((c) => (
-          <div
-            key={c.id}
-            className="flex flex-wrap items-center justify-between gap-3 py-3"
-          >
-            <div>
-              <p className="font-medium">{c.name}</p>
-              <p className="text-[12px] text-muted-foreground">
-                {c.createdByName} · {new Date(c.createdAt).toLocaleString()}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 text-[12px]">
-              <Badge variant="muted">{c.recipientCount} total</Badge>
-              <Badge variant="good">{c.sentCount} sent</Badge>
-              <Badge variant="outline">{c.failedCount} failed</Badge>
+    <div className="space-y-5">
+      <Card
+        title="All SMS delivery history"
+        description="Authoritative count from every SMS log, including campaigns, OTP, POD, notifications and automatic messages. Sent means accepted by the gateway; delivered and undelivered appear when a delivery report exists."
+      >
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <HistoryCount label="All SMS" value={history.data?.total ?? 0} />
+          <HistoryCount label="Sent" value={stateCount("sent")} />
+          <HistoryCount label="Delivered" value={stateCount("delivered")} />
+          <HistoryCount label="Failed" value={stateCount("failed")} />
+          <HistoryCount label="Undelivered" value={stateCount("undelivered")} />
+        </div>
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <div>
+            <p className="label-xs mb-2 text-muted-foreground">Count by SMS purpose and state</p>
+            <div className="divide-y divide-border rounded-md border border-border">
+              {history.data?.byPurpose.map((row) => (
+                <div key={`${row.purpose}:${row.state}`} className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]">
+                  <span className="capitalize">{row.purpose}</span>
+                  <span className="font-mono text-muted-foreground">{row.state}: {row.count}</span>
+                </div>
+              ))}
+              {!history.data?.byPurpose.length ? <p className="p-3 text-[13px] text-muted-foreground">No SMS records yet.</p> : null}
             </div>
           </div>
-        ))}
-        {!q.data?.length ? (
-          <p className="text-[13px] text-muted-foreground">No campaigns yet.</p>
-        ) : null}
-      </div>
-    </Card>
+          <div>
+            <p className="label-xs mb-2 text-muted-foreground">Failure and undelivered reasons</p>
+            <div className="max-h-64 divide-y divide-border overflow-auto rounded-md border border-border">
+              {history.data?.failures.map((row) => (
+                <div key={row.id} className="space-y-1 px-3 py-2 text-[12px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{row.toPhone} · {row.purpose}</span>
+                    <Badge variant="outline">{row.state}</Badge>
+                  </div>
+                  <p className="text-muted-foreground">{row.reason}</p>
+                  <p className="text-[11px] text-muted-foreground">{new Date(row.createdAt).toLocaleString()}</p>
+                </div>
+              ))}
+              {!history.data?.failures.length ? <p className="p-3 text-[13px] text-muted-foreground">No failed or undelivered SMS records.</p> : null}
+            </div>
+          </div>
+        </div>
+      </Card>
+      <Card title="Campaign delivery history" description="Campaign counters remain available below; the all-SMS totals above also include OTP, POD, notification and automatic SMS.">
+        <div className="divide-y divide-border">
+          {campaigns.data?.map((c) => (
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="font-medium">{c.name}</p>
+                <p className="text-[12px] text-muted-foreground">{c.createdByName} · {new Date(c.createdAt).toLocaleString()}</p>
+              </div>
+              <div className="flex items-center gap-2 text-[12px]">
+                <Badge variant="muted">{c.recipientCount} total</Badge>
+                <Badge variant="good">{c.sentCount} sent</Badge>
+                <Badge variant="outline">{c.failedCount} failed</Badge>
+              </div>
+            </div>
+          ))}
+          {!campaigns.data?.length ? <p className="text-[13px] text-muted-foreground">No campaigns yet.</p> : null}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function HistoryCount({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-md border border-border bg-muted/35 p-3">
+      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-1 font-mono text-xl font-semibold">{value.toLocaleString()}</p>
+    </div>
   );
 }
