@@ -173,11 +173,12 @@ function TopBar({ onSignOut }: { onSignOut: () => void }) {
   const pendingAttendance = useQuery({ ...orpc.hr.attendanceRows.queryOptions({ input: { from: `${new Date().getFullYear()}-01-01`, to: new Date().toISOString().slice(0, 10), approvalStatus: "pending" } }), enabled: canSeeApprovals, refetchInterval: 5_000, refetchOnWindowFocus: true });
   const pendingCount = (pendingLeaves.data?.length ?? 0) + pendingPayroll.length + (pendingAttendance.data?.length ?? 0);
 
-  // Branch scope. M1 scopes every read to the signed-in user's branch on the
-  // server, so this reports the scope rather than pretending to switch it.
+  // Branch scope. Ultimate administrators are island-wide even though their
+  // identity retains a home branch for audit and default-assignment purposes.
+  const isIslandWide = user.role === "super_admin" || user.role === "nos_admin";
   const branches = useQuery({
     ...orpc.identity.listBranches.queryOptions(),
-    enabled: user.role === "ops" || user.role === "admin",
+    enabled: user.role === "ops" || user.role === "admin" || isIslandWide,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -188,8 +189,8 @@ function TopBar({ onSignOut }: { onSignOut: () => void }) {
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-ink-600 bg-ink-900 px-6">
       <div className="flex items-center gap-2 text-[13px] text-text-lo">
         <Building2 className="size-4" aria-hidden />
-        <span className="label-xs text-text-lo/70">Branch scope</span>
-        <span className="font-medium text-text-hi">{branchName || "—"}</span>
+        <span className="label-xs text-text-lo/70">Access scope</span>
+        <span className="font-medium text-text-hi">{isIslandWide ? "Island-wide" : branchName || "—"}</span>
       </div>
       <div className="flex items-center gap-3">
         {user.deviceId ? (
