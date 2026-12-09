@@ -159,8 +159,10 @@ function allocatedBranchFilter(scope: Principal) {
 }
 
 /**
- * The Operations parcel register is the sender's register, not the current
- * custody inbox. Hub operators see their hub plus Admin-assigned child branches.
+ * The Operations parcel register includes the sender's register and the current
+ * custody inbox. After inbound receipt, the destination hub must see the parcel
+ * through branchId while the origin hub retains read-only historical visibility
+ * through originBranchId.
  */
 async function parcelRegisterScopeFilter(scope: Principal) {
   if (isGlobalScope(scope.role) || hasUltimateAdminRole(scope) || scope.role !== "ops") return scopeFilter(scope);
@@ -168,7 +170,7 @@ async function parcelRegisterScopeFilter(scope: Principal) {
   if (typeof branchId !== "string" || !branchId.trim()) return sql`0 = 1`;
   const senderBranchIds = await identityService.operationsBranchScope(branchId);
   return senderBranchIds.length
-    ? inArray(parcel.originBranchId, senderBranchIds)
+    ? or(inArray(parcel.originBranchId, senderBranchIds), inArray(parcel.branchId, senderBranchIds))
     : sql`0 = 1`;
 }
 

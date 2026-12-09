@@ -267,7 +267,7 @@ describe("Operations live-board allocation scope (scratch SQLite)", () => {
     expect(trends.totals.delivered).toBe(2);
   });
 
-  test("sender branch plus assigned children define the ops register; inbound parcels stay out", async () => {
+  test("ops register includes sender history and parcels currently held at the hub", async () => {
     const askingForOtherBranch = await parcels.listParcels(
       { page: 1, pageSize: 100, branchId: branchB },
       ops,
@@ -278,10 +278,12 @@ describe("Operations live-board allocation scope (scratch SQLite)", () => {
     );
 
     expect(new Set(askingForOtherBranch.rows.map((row) => row.id))).toEqual(new Set([
-      "scope_a_local", "scope_a_hold", "scope_a_sent_moved", "scope_a_child",
+      "scope_a_local", "scope_a_hold", "scope_a_sent_moved", "scope_a_child", "scope_b_cross", "scope_b_received",
     ]));
-    expect(new Set(askingForHomeBranch.rows.map((row) => row.originBranchId))).toEqual(new Set([branchB]));
-    expect(askingForHomeBranch.total).toBe(2);
+    expect(new Set(askingForHomeBranch.rows.map((row) => row.id))).toEqual(new Set([
+      "scope_b_cross", "scope_a_sent_moved", "scope_b_received",
+    ]));
+    expect(askingForHomeBranch.total).toBe(3);
   });
 
   test("a sender branch can read its transferred parcel but receives no mutation controls", async () => {
