@@ -34,6 +34,17 @@ export default function AdminDashboard() {
   const [days, setDays] = React.useState(30);
   const query = useCompanyDashboard(days);
   const d = query.data;
+  const outlineGradients = React.useMemo(() => {
+    const gradients = [
+      "linear-gradient(135deg, #2563eb, #06b6d4)",
+      "linear-gradient(135deg, #7c3aed, #ec4899)",
+      "linear-gradient(135deg, #059669, #84cc16)",
+      "linear-gradient(135deg, #d97706, #f43f5e)",
+      "linear-gradient(135deg, #0891b2, #6366f1)",
+      "linear-gradient(135deg, #db2777, #f97316)",
+    ];
+    return gradients.sort(() => Math.random() - 0.5);
+  }, []);
 
   return (
     <Page
@@ -51,23 +62,26 @@ export default function AdminDashboard() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <MetricTile label="Booked today" value={d?.summary.bookedToday ?? "—"} hint="Asia/Colombo day" />
-        <MetricTile label="Open shipments" value={d?.summary.open ?? "—"} hint="Not yet delivered or returned" />
+        <MetricTile label="Booked today" value={d?.summary.bookedToday ?? "—"} hint="Asia/Colombo day" outlineGradient={outlineGradients[0]} />
+        <MetricTile label="Open shipments" value={d?.summary.open ?? "—"} hint="Not yet delivered or returned" outlineGradient={outlineGradients[1]} />
         <MetricTile
           label={`Delivered · ${days}d`}
           value={d?.trends.totals.delivered ?? "—"}
           accent={GROUP_COLOUR.good}
+          outlineGradient={outlineGradients[2]}
         />
         <MetricTile
           label={`Success · ${days}d`}
           value={d ? (d.trends.successPct === null ? "—" : `${d.trends.successPct}%`) : "—"}
           hint="Delivered ÷ (delivered + failed)"
+          outlineGradient={outlineGradients[3]}
         />
-        <MetricTile label="COD to collect" value={d ? money(d.summary.codOpenCents) : "—"} hint="Declared on open parcels" />
+        <MetricTile label="COD to collect" value={d ? money(d.summary.codOpenCents) : "—"} hint="Declared on open parcels" outlineGradient={outlineGradients[4]} />
         <MetricTile
           label="Cash with riders"
           value={d ? money(d.cash.inRiderHandsCents) : "—"}
           hint="Collected, not deposited"
+          outlineGradient={outlineGradients[5]}
         />
       </div>
 
