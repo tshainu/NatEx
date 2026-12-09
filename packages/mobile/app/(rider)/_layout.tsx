@@ -37,15 +37,6 @@ function GpsDriver() {
   const clockedIn = Boolean(status.data?.openSession);
   const trackingRequired = clockedIn;
   useEffect(() => {
-    if (role !== "rider") return;
-    const timer = setTimeout(() => {
-      void import("../../lib/push-notifications")
-        .then(({ registerRiderPushNotifications }) => registerRiderPushNotifications())
-        .catch(() => undefined);
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [role]);
-  useEffect(() => {
     if (!trackingRequired) {
       void (async () => { await flushRiderGps(status.data?.workDate); await stopRiderGps(); })();
       return;

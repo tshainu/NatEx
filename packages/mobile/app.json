@@ -10,7 +10,7 @@
     "icon": "./assets/nx-official-icon.png",
     "android": {
       "package": "com.natex.rider",
-      "versionCode": 12,
+      "versionCode": 13,
       "adaptiveIcon": {
         "foregroundImage": "./assets/nx-official-icon.png",
         "backgroundColor": "#0758F4"
@@ -36,7 +36,6 @@
     },
     "plugins": [
       "expo-router",
-      "expo-notifications",
       "expo-secure-store",
       "expo-font",
       [
