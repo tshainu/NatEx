@@ -1300,6 +1300,7 @@ export async function createParcel(
         },
         toPhone: pickupRider.phone,
         toUserId: pickupRider.id,
+        pushToken: pickupRider.pushToken,
         parcelId: row!.id,
         awb: row!.awb,
         merchantId: owner!.id,

@@ -18,16 +18,20 @@ function assertRider(actor: Principal) {
   if (actor.role !== "rider") errors.forbidden("Only a rider can manage an Open ride.");
 }
 
-function validateCoordinates(lat: number, lng: number) {
-  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-    errors.badRequest("A valid GPS location is required.");
-  }
-}
-
 export async function getOpenRide(principal: Principal) {
   assertRider(principal);
   const [ride] = await db.select().from(openRide).where(and(eq(openRide.riderId, principal.userId), eq(openRide.status, "open"))).orderBy(desc(openRide.startedAt)).limit(1);
-  return ride ? withRoute(ride) : null;
+  return ride ? withOdometerDistance(ride) : null;
+}
+
+function selectedRunsheetIds(ride: typeof openRide.$inferSelect): string[] {
+  if (ride.runsheetIds) {
+    try {
+      const parsed = JSON.parse(ride.runsheetIds) as unknown;
+      if (Array.isArray(parsed)) return parsed.filter((value): value is string => typeof value === "string");
+    } catch { /* legacy row */ }
+  }
+  return ride.runsheetId ? [ride.runsheetId] : [];
 }
 
 type RoutePoint = { latitude: number; longitude: number; capturedAt: Date | string; accuracyMeters?: number | null };
@@ -56,34 +60,34 @@ function routeDistanceMeters(points: RoutePoint[]) {
   return Math.round(total);
 }
 
-async function withRoute(ride: typeof openRide.$inferSelect) {
-  const points = await routePointsFor(ride.id, ride.riderId);
-  const routePoints = routePointView(ride, points, ride.endLatE6 != null && ride.endLngE6 != null && ride.endedAt ? { latitude: ride.endLatE6 / 1e6, longitude: ride.endLngE6 / 1e6, capturedAt: ride.endedAt } : undefined);
-  const odometerDistance = ride.startOdometerMeters != null && ride.endOdometerMeters != null ? Math.max(0, ride.endOdometerMeters - ride.startOdometerMeters) : null;
-  return { ...ride, routePoints, distanceMeters: odometerDistance ?? ride.routeDistanceMeters ?? routeDistanceMeters(routePoints) };
+async function withOdometerDistance(ride: typeof openRide.$inferSelect) {
+  const distanceMeters = ride.startOdometerMeters != null && ride.endOdometerMeters != null
+    ? Math.max(0, ride.endOdometerMeters - ride.startOdometerMeters)
+    : 0;
+  return { ...ride, runsheetIds: selectedRunsheetIds(ride), routePoints: [], distanceMeters };
 }
 
-export async function startOpenRide(input: { rideType: OpenRideType; runsheetId?: string | null; startOdometerMeters?: number; reason?: string | null; place: string; latitude: number; longitude: number; clientId?: string | null }, actor: Principal) {
+export async function startOpenRide(input: { rideType: OpenRideType; runsheetId?: string | null; runsheetIds?: string[]; startOdometerMeters?: number; reason?: string | null; place: string; clientId?: string | null }, actor: Principal) {
   assertRider(actor);
-  validateCoordinates(input.latitude, input.longitude);
   const startOdometerMeters = input.startOdometerMeters ?? null;
   const place = input.place.trim();
   if (!place) errors.badRequest("Enter the visited place.");
   const reason = input.reason?.trim() || null;
   if (startOdometerMeters != null && (!Number.isInteger(startOdometerMeters) || startOdometerMeters < 0)) errors.badRequest("Enter a valid vehicle odometer reading.");
+  const requestedRunsheetIds = [...new Set(input.runsheetIds ?? (input.runsheetId ? [input.runsheetId] : []))];
   if (input.rideType === "other" && (!reason || reason.length < 3)) errors.badRequest("Enter a reason when ride type is Other.");
   const existing = await getOpenRide(actor);
   if (existing) errors.conflict("End the current Open ride before starting another one.");
   const activeRuns = await db.select({ id: runsheet.id, code: runsheet.code }).from(runsheet).where(and(eq(runsheet.riderId, actor.userId), inArray(runsheet.status, [...ACTIVE_RUN_STATUSES])));
   if (input.rideType === "runsheet") {
-    if (!input.runsheetId) errors.badRequest("Select an allocated runsheet.");
-    if (!activeRuns.some((run) => run.id === input.runsheetId)) errors.forbidden("That runsheet is not allocated to this rider.");
-  } else if (input.runsheetId) errors.badRequest("A runsheet can only be selected for a runsheet trip.");
+    if (!requestedRunsheetIds.length) errors.badRequest("Select at least one allocated runsheet.");
+    if (requestedRunsheetIds.some((id) => !activeRuns.some((run) => run.id === id))) errors.forbidden("One or more selected runsheets are not allocated to this rider.");
+  } else if (requestedRunsheetIds.length) errors.badRequest("Runsheets can only be selected for a runsheet trip.");
   else if (activeRuns.length) errors.conflict(`Open ride cannot start while runsheet ${activeRuns[0]!.code} is active.`);
   try {
     const [ride] = await db.insert(openRide).values({
       id: prefixedId("ride"), riderId: actor.userId, riderName: actor.name, branchId: actor.branchId, hubId: actor.branchId,
-      rideType: input.rideType, runsheetId: input.runsheetId ?? null, startOdometerMeters, reason, place, status: "open", startedAt: new Date(), startLatE6: Math.round(input.latitude * 1e6), startLngE6: Math.round(input.longitude * 1e6), clientId: input.clientId ?? null,
+      rideType: input.rideType, runsheetId: requestedRunsheetIds[0] ?? null, runsheetIds: requestedRunsheetIds.length ? JSON.stringify(requestedRunsheetIds) : null, startOdometerMeters, reason, place, status: "open", startedAt: new Date(), clientId: input.clientId ?? null,
     }).returning();
     return ride!;
   } catch (error) {
@@ -92,9 +96,8 @@ export async function startOpenRide(input: { rideType: OpenRideType; runsheetId?
   }
 }
 
-export async function endOpenRide(input: { rideId: string; endReason: string; endOdometerMeters?: number; latitude: number; longitude: number }, actor: Principal) {
+export async function endOpenRide(input: { rideId: string; endReason: string; endOdometerMeters?: number }, actor: Principal) {
   assertRider(actor);
-  validateCoordinates(input.latitude, input.longitude);
   const endOdometerMeters = input.endOdometerMeters ?? null;
   const endReason = input.endReason.trim();
   if (!endReason) errors.badRequest("Select a reason for ending the Open ride.");
@@ -103,21 +106,17 @@ export async function endOpenRide(input: { rideId: string; endReason: string; en
   if (!ride) errors.notFound("Open ride");
   if (ride!.startOdometerMeters != null && (endOdometerMeters == null || endOdometerMeters < ride!.startOdometerMeters)) errors.badRequest("Ending odometer cannot be lower than the starting reading.");
   const endedAt = new Date();
-  const points = await routePointsFor(ride!.id, actor.userId);
-  const route = routePointView(ride!, points, { latitude: input.latitude, longitude: input.longitude, capturedAt: endedAt });
-  const [updated] = await db.update(openRide).set({ status: "closed", endedAt, endReason, endOdometerMeters, endLatE6: Math.round(input.latitude * 1e6), endLngE6: Math.round(input.longitude * 1e6), routeDistanceMeters: ride!.startOdometerMeters != null && endOdometerMeters != null ? endOdometerMeters - ride!.startOdometerMeters : routeDistanceMeters(route), endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
+  const [updated] = await db.update(openRide).set({ status: "closed", endedAt, endReason, endOdometerMeters, routeDistanceMeters: ride!.startOdometerMeters != null && endOdometerMeters != null ? endOdometerMeters - ride!.startOdometerMeters : null, endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
   if (!updated) errors.conflict("This Open ride was already ended.");
-  return { ...updated!, routePoints: route, distanceMeters: updated!.routeDistanceMeters ?? 0 };
+  return { ...updated!, runsheetIds: selectedRunsheetIds(updated!), routePoints: [], distanceMeters: updated!.routeDistanceMeters ?? 0 };
 }
 
-export async function previewOpenRideEnd(input: { rideId: string; latitude: number; longitude: number }, actor: Principal) {
+export async function previewOpenRideEnd(input: { rideId: string }, actor: Principal) {
   assertRider(actor);
-  validateCoordinates(input.latitude, input.longitude);
   const [ride] = await db.select().from(openRide).where(and(eq(openRide.id, input.rideId), eq(openRide.riderId, actor.userId), eq(openRide.status, "open"))).limit(1);
   if (!ride) errors.notFound("Open ride");
-  const points = await routePointsFor(ride!.id, actor.userId);
-  const route = routePointView(ride!, points, { latitude: input.latitude, longitude: input.longitude, capturedAt: new Date() });
-  return { distanceMeters: routeDistanceMeters(route), routePoints: route };
+  const distanceMeters = ride!.startOdometerMeters != null && ride!.endOdometerMeters != null ? Math.max(0, ride!.endOdometerMeters - ride!.startOdometerMeters) : 0;
+  return { distanceMeters, routePoints: [] };
 }
 
 export async function appendOpenRidePoints(input: { rideId: string; points: Array<{ clientPointId: string; capturedAt: string; latitude: number; longitude: number; accuracyMeters: number; speedMps?: number | null }> }, actor: Principal) {
@@ -148,7 +147,7 @@ export async function listOwnOpenRides(input: { from?: string; to?: string }, ac
   assertRider(actor);
   const rows = await db.select().from(openRide).where(eq(openRide.riderId, actor.userId)).orderBy(desc(openRide.startedAt));
   const selected = rows.filter((row) => (!input.from || row.startedAt >= new Date(`${input.from}T00:00:00.000Z`)) && (!input.to || row.startedAt <= new Date(`${input.to}T23:59:59.999Z`)));
-  return Promise.all(selected.map((row) => withRoute(row)));
+  return Promise.all(selected.map((row) => withOdometerDistance(row)));
 }
 
 export async function listLocalDeliveryApprovals(actor: Principal) {

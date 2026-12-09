@@ -15,11 +15,13 @@ import { Body, Label, Mono, Small, Title } from "./text";
 export function Card({
   children,
   onPress,
+  onLongPress,
   style,
   accessibilityLabel,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
+  onLongPress?: () => void;
   style?: ViewStyle;
   accessibilityLabel?: string;
 }) {
@@ -36,10 +38,11 @@ export function Card({
     </View>
   );
 
-  if (!onPress) return body;
+  if (!onPress && !onLongPress) return body;
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}

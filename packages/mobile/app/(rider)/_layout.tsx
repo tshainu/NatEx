@@ -8,9 +8,10 @@ import { useOutboxDriver, useReasonCodes, useRiderRun } from "../../hooks/use-ri
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { orpc } from "../../lib/api";
-import { attachOpenRideTracking, flushOpenRideGps, flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
+import { flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
 import { useAuth } from "../../lib/auth";
+import { registerRiderPushNotifications } from "../../lib/push-notifications";
 
 /**
  * §7 plumbing that must run on EVERY rider screen, not just the run list: a
@@ -31,24 +32,22 @@ function OutboxDriver() {
 function GpsDriver() {
   const { role } = useAuth();
   const status = useQuery({ ...orpc.hr.clockStatus.queryOptions({ input: {} }), enabled: role === "rider", refetchInterval: 30_000 });
-  const openRide = useQuery({ ...orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }), enabled: role === "rider", refetchInterval: 30_000 });
   // The daily timesheet is an aggregate and may contain the previous closed
   // session. The session list is authoritative when the rider clocks in/out
   // repeatedly during the same day.
   const clockedIn = Boolean(status.data?.openSession);
-  const trackingRequired = clockedIn || Boolean(openRide.data);
+  const trackingRequired = clockedIn;
+  useEffect(() => {
+    if (role === "rider") void registerRiderPushNotifications().catch(() => undefined);
+  }, [role]);
   useEffect(() => {
     if (!trackingRequired) {
-      void (async () => { await flushRiderGps(status.data?.workDate); await flushOpenRideGps().catch(() => undefined); await stopRiderGps(); })();
+      void (async () => { await flushRiderGps(status.data?.workDate); await stopRiderGps(); })();
       return;
     }
-    if (openRide.data?.id) void attachOpenRideTracking(openRide.data.id);
     // Do not interrupt the rider with a modal alert from the global layout.
-    // Open Trip reports its own non-blocking GPS status, and the rider can
-    // still capture foreground start/end locations when background access is
-    // unavailable.
     void startRiderGps();
-    const timer = setInterval(() => { void flushRiderGps(status.data?.workDate); void flushOpenRideGps().catch(() => undefined); }, 30_000);
+    const timer = setInterval(() => { void flushRiderGps(status.data?.workDate); }, 30_000);
     return () => clearInterval(timer);
   }, [clockedIn, trackingRequired, status.data?.workDate]);
   return null;

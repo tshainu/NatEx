@@ -1,9 +1,9 @@
 {
   "expo": {
     "name": "NX Official",
-    "slug": "nxt",
-    "owner": "shainoo",
-  "version": "1.0.10",
+    "slug": "nx",
+    "owner": "ax33s-team",
+    "version": "1.0.10",
     "scheme": "runable-natex-pshh6q6",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -22,7 +22,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "9e45406f-5cb6-4207-948e-af96d48611a1"
+        "projectId": "97e86c8f-3c57-41ba-ac5b-fdff9c598ea6"
       },
       "apiUrl": "https://204-13-236-153.sslip.io/",
       "applicationId": "natex-pshh6q6",
@@ -36,12 +36,13 @@
     },
     "plugins": [
       "expo-router",
+      "expo-notifications",
       "expo-secure-store",
       "expo-font",
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "NatEx uses your location to record rider trips and route distance, including while the app is in the background.",
+          "locationAlwaysAndWhenInUsePermission": "NatEx uses your location to record clock-in and clock-out attendance and operational custody events.",
           "isAndroidBackgroundLocationEnabled": true,
           "isIosBackgroundLocationEnabled": true
         }

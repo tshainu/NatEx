@@ -73,6 +73,8 @@ export const user = sqliteTable(
     phone: text("phone").notNull().unique(),
     /** One active device per rider (PROJECT.md §5). */
     deviceId: text("device_id"),
+    /** Expo push token for operational rider notifications. */
+    pushToken: text("push_token"),
     /** active | suspended */
     status: text("status").notNull().default("active"),
     /** Set for merchant-portal users; null for staff. */

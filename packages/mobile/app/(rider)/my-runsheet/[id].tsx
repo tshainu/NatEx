@@ -11,6 +11,7 @@ import { apiMessage, orpc } from "../../../lib/api";
 import { money, plural } from "../../../lib/format";
 import { useColors } from "../../../hooks/use-colors";
 import { useRiderRun } from "../../../hooks/use-rider-run";
+import DraggableFlatList, { type RenderItemParams } from "react-native-draggable-flatlist";
 
 type ReorderItem = {
   id: string;
@@ -79,7 +80,14 @@ export default function MyRunSheetDetailScreen() {
     {!canAct && run.status === "dispatched" ? <Panel style={{ borderColor: colors.statusMoving }}><Body>This run is not the active delivery workspace on this phone. Open today’s active run from Delivery to perform parcel tasks.</Body></Panel> : null}
     {canAct && pendingItems.length > 1 ? <Card style={styles.orderCard}><Label>ROUTE ORDER</Label><Small>Use the arrows to arrange pending parcels, then save the order.</Small><Button title="Save order" loading={saveOrder.isPending} disabled={!orderChanged} onPress={() => saveOrder.mutate({ runsheetId: run.id, itemIds: pendingItems.map((item) => item.id) })} /><Button title="Discard changes" variant="ghost" disabled={!orderChanged || saveOrder.isPending} onPress={() => { setOrderedItems(detail.data!.items); setOrderChanged(false); }} /></Card> : null}
     {orderError ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{orderError}</Body></Panel> : null}
-    <Section><Label>DELIVERY TASKS</Label>{orderedItems.length === 0 ? <Empty title="No parcels on this run" detail="The hub has not added stops to this runsheet." /> : orderedItems.map((item) => <Card key={item.id} onPress={canAct ? () => router.push(`/(rider)/stop/${item.awb}`) : undefined} accessibilityLabel={`Open ${item.awb}`}><ViewRow><View style={styles.flex}><Title>{item.consigneeName}</Title><Small>{item.seq}. {item.awb}</Small><Small>{item.destAddress}</Small></View><View style={styles.right}><Badge tone={item.state === "delivered" ? "good" : item.state === "failed" ? "warn" : "muted"}>{item.state}</Badge>{canAct && item.state === "pending" ? <View style={styles.arrows}><Button title="↑" variant="ghost" onPress={() => movePending(item.id, -1)} /><Button title="↓" variant="ghost" onPress={() => movePending(item.id, 1)} /></View> : null}</View></ViewRow>{canAct ? <Small color={colors.primary}>Open delivery task</Small> : null}</Card>)}</Section>
+    <Section><Label>DELIVERY TASKS</Label>{orderedItems.length === 0 ? <Empty title="No parcels on this run" detail="The hub has not added stops to this runsheet." /> : <DraggableFlatList
+      data={orderedItems}
+      keyExtractor={(item) => item.id}
+      scrollEnabled={false}
+      activationDistance={8}
+      onDragEnd={({ data }) => { setOrderedItems(data); setOrderChanged(true); }}
+      renderItem={({ item, drag, isActive }: RenderItemParams<ReorderItem>) => <Card onPress={canAct ? () => router.push(`/(rider)/stop/${item.awb}`) : undefined} onLongPress={canAct && item.state === "pending" ? drag : undefined} accessibilityLabel={`Open ${item.awb}`} style={isActive ? { borderColor: colors.primary, borderWidth: 2 } : undefined}><ViewRow><View style={styles.flex}><Title>{item.consigneeName}</Title><Small>{item.seq}. {item.awb}</Small><Small>{item.destAddress}</Small></View><View style={styles.right}><Badge tone={item.state === "delivered" ? "good" : item.state === "failed" ? "warn" : "muted"}>{item.state}</Badge>{canAct && item.state === "pending" ? <Small color={colors.primary}>Hold and drag</Small> : null}</View></ViewRow>{canAct ? <Small color={colors.primary}>Open delivery task</Small> : null}</Card>}
+    />}</Section>
   </Screen>;
 }
 

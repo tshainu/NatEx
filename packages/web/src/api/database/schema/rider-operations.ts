@@ -12,6 +12,8 @@ export const openRide = sqliteTable(
     hubId: text("hub_id").notNull(),
     rideType: text("ride_type").notNull(),
     runsheetId: text("runsheet_id"),
+    /** JSON array of all runsheets selected for this odometer trip. */
+    runsheetIds: text("runsheet_ids"),
     reason: text("reason"),
     place: text("place").notNull(),
     status: text("status").notNull().default("open"),

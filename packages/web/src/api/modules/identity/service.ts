@@ -837,7 +837,7 @@ export async function listOfficialUsers(scope: Principal) {
 
 export async function listRiders(branchId: string) {
   return db
-    .select({ id: user.id, name: user.name, phone: user.phone, deviceId: user.deviceId })
+    .select({ id: user.id, name: user.name, phone: user.phone, deviceId: user.deviceId, pushToken: user.pushToken })
     .from(user)
     .where(
       and(
@@ -847,6 +847,15 @@ export async function listRiders(branchId: string) {
       ),
     )
     .orderBy(user.name);
+}
+
+export async function registerPushToken(userId: string, token: string | null): Promise<{ registered: boolean }> {
+  const [account] = await db.select({ id: user.id, role: user.role, roles: user.roles }).from(user).where(eq(user.id, userId)).limit(1);
+  if (!account) errors.notFound("User");
+  const roles = rolesOf(account!);
+  if (!roles.includes("rider")) errors.forbidden("Only rider devices can register operational push notifications.");
+  await db.update(user).set({ pushToken: token?.trim() || null }).where(eq(user.id, userId));
+  return { registered: Boolean(token?.trim()) };
 }
 
 /** Validate a merchant's default pickup rider against both role and branch. */

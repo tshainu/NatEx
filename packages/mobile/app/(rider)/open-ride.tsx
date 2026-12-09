@@ -1,5 +1,5 @@
 import React from "react";
-import { Linking, Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/natex/button";
 import { Input } from "../../components/natex/input";
@@ -7,69 +7,52 @@ import { Panel } from "../../components/natex/card";
 import { Screen, ScreenHeader } from "../../components/natex/screen";
 import { Body, Label, Small, Title } from "../../components/natex/text";
 import { apiMessage, client, orpc } from "../../lib/api";
-import { currentRiderLocation, flushOpenRideGps, getLatestGpsStatus, startOpenRideTracking, stopOpenRideTracking, type LatestGpsStatus } from "../../lib/rider-gps";
+import { colomboToday } from "../../lib/format";
 import { useColors } from "../../hooks/use-colors";
 import { randomUUID } from "expo-crypto";
 
-const END_REASONS = [
-  "Delivery without Run Sheet",
-  "Marketing",
-  "Visit merchant",
-  "Collect parcel",
-  "Official purpose",
-  "Others",
-] as const;
-type EndReason = (typeof END_REASONS)[number];
-const TEXT_REASONS = new Set<EndReason>(["Official purpose", "Others"]);
-
-async function flushOpenRideBestEffort() {
-  try {
-    await flushOpenRideGps();
-  } catch {
-    // Queued background points must never prevent final GPS capture.
-  }
-}
+type RideMode = "runsheet" | "open";
+const OPEN_RIDE_REASONS = ["Delivery without runsheet", "Marketing", "Visit merchant", "Collect parcel", "Official purpose", "Other"] as const;
+type RunSheet = Awaited<ReturnType<typeof client.delivery.runsheetList>>[number];
 
 export default function OpenRideScreen() {
   const colors = useColors();
   const queryClient = useQueryClient();
   const [startMeter, setStartMeter] = React.useState("");
   const [endMeter, setEndMeter] = React.useState("");
-  const [endReason, setEndReason] = React.useState<EndReason | "">("");
-  const [endReasonPicker, setEndReasonPicker] = React.useState(false);
-  const [endReasonDetails, setEndReasonDetails] = React.useState("");
-  const [endLocation, setEndLocation] = React.useState<{ latitude: number; longitude: number } | null>(null);
-  const [distancePreview, setDistancePreview] = React.useState<number | null>(null);
-  const [liveDistance, setLiveDistance] = React.useState<number | null>(null);
-  const [gpsStatus, setGpsStatus] = React.useState<LatestGpsStatus | null>(null);
+  const [startPicker, setStartPicker] = React.useState(false);
+  const [rideMode, setRideMode] = React.useState<RideMode | null>(null);
+  const [selectedRunsheetIds, setSelectedRunsheetIds] = React.useState<string[]>([]);
+  const [reason, setReason] = React.useState("");
+  const [reasonPicker, setReasonPicker] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const current = useQuery(orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }));
   const active = current.data ?? null;
+  const runsheets = useQuery(orpc.delivery.runsheetList.queryOptions({
+    input: { status: ["draft", "dispatched"], runDate: colomboToday(), limit: 100 },
+    enabled: startPicker || Boolean(active),
+  }));
 
   const start = useMutation({
     mutationFn: async () => {
       const meter = Number(startMeter);
       if (!Number.isFinite(meter) || meter < 0) throw new Error("Enter a valid starting meter reading.");
-      const location = await currentRiderLocation();
+      if (!rideMode) throw new Error("Choose a trip type.");
+      if (rideMode === "runsheet" && selectedRunsheetIds.length === 0) throw new Error("Select at least one runsheet.");
+      if (rideMode === "open" && !reason) throw new Error("Select the reason for the Open rider trip.");
       return client.riderOperations.openRideStart({
-        rideType: "delivery_without_runsheet",
+        rideType: rideMode === "runsheet" ? "runsheet" : "delivery_without_runsheet",
+        runsheetIds: rideMode === "runsheet" ? selectedRunsheetIds : [],
         startOdometerMeters: Math.round(meter * 1000),
-        place: "Open ride",
-        reason: null,
-        ...location,
+        place: rideMode === "runsheet" ? "Runsheet delivery" : "Open rider",
+        reason: rideMode === "open" ? reason : null,
         clientId: randomUUID(),
       });
     },
-    onSuccess: (ride) => {
+    onSuccess: () => {
       setError(null);
-      setDistancePreview(null);
-      setLiveDistance(0);
-      void startOpenRideTracking(ride.id)
-        .then((tracking) => {
-          setError(tracking.enabled ? null : (tracking.message ?? "GPS background tracking is unavailable; route coverage may be incomplete."));
-        })
-        .catch((cause) => setError(apiMessage(cause, "GPS background tracking could not be enabled; the trip was still started.")));
+      setStartPicker(false);
       void queryClient.invalidateQueries({ queryKey: orpc.riderOperations.key() });
     },
     onError: (cause) => setError(apiMessage(cause, "The trip could not be started.")),
@@ -77,142 +60,88 @@ export default function OpenRideScreen() {
 
   const end = useMutation({
     mutationFn: async () => {
-      if (!active || distancePreview == null) throw new Error("Calculate the travelled distance before saving.");
+      if (!active) throw new Error("There is no running trip.");
       const meter = Number(endMeter);
       if (!Number.isFinite(meter) || meter < 0) throw new Error("Enter a valid ending meter reading.");
-      const selectedReason = TEXT_REASONS.has(endReason as EndReason)
-        ? `${endReason}: ${endReasonDetails.trim()}`
-        : endReason;
-      if (!selectedReason) throw new Error("Select a reason for ending the trip.");
-      if (TEXT_REASONS.has(endReason as EndReason) && !endReasonDetails.trim()) {
-        throw new Error(`Enter the reason for ${endReason}.`);
-      }
-      await flushOpenRideBestEffort();
-      const location = endLocation ?? await currentRiderLocation();
-      return client.riderOperations.openRideEnd({ rideId: active.id, endOdometerMeters: Math.round(meter * 1000), endReason: selectedReason, ...location });
+      return client.riderOperations.openRideEnd({
+        rideId: active.id,
+        endOdometerMeters: Math.round(meter * 1000),
+        endReason: active.reason ?? "Odometer trip completed",
+      });
     },
     onSuccess: () => {
-      void stopOpenRideTracking();
       setError(null);
-      setEndReason("");
-      setEndReasonDetails("");
       setStartMeter("");
       setEndMeter("");
-      setEndLocation(null);
-      setDistancePreview(null);
-      setLiveDistance(null);
+      setRideMode(null);
+      setSelectedRunsheetIds([]);
+      setReason("");
       queryClient.setQueryData(orpc.riderOperations.openRideCurrent.queryKey({ input: {} }), null);
       void queryClient.invalidateQueries({ queryKey: orpc.riderOperations.key() });
     },
     onError: (cause) => setError(apiMessage(cause, "The trip could not be saved.")),
   });
 
-  const previewDistance = async () => {
-    if (!active) return;
-    // Show the reason list immediately; GPS/network work must not block the
-    // rider from choosing the reason while the final distance is calculated.
-    setEndReason("");
-    setEndReasonDetails("");
-    setEndReasonPicker(true);
-    try {
-      await flushOpenRideBestEffort();
-      const location = await currentRiderLocation();
-      const preview = await client.riderOperations.openRidePreviewEnd({ rideId: active.id, ...location });
-      setEndLocation(location);
-      setDistancePreview(preview.distanceMeters);
-      setError(null);
-    } catch (cause) {
-      setError(apiMessage(cause, "Could not capture the ending GPS location."));
-    }
-  };
+  const startValue = Number(startMeter);
+  const endValue = Number(endMeter);
+  const previewKm = active && Number.isFinite(endValue) && endValue >= 0 && active.startOdometerMeters != null
+    ? Math.max(0, endValue * 1000 - active.startOdometerMeters) / 1000
+    : null;
+  const selectedRunsheets = (runsheets.data ?? []).filter((run) => selectedRunsheetIds.includes(run.id));
 
-  React.useEffect(() => {
-    if (!active || distancePreview != null) return;
-    setLiveDistance(active.distanceMeters ?? 0);
-  }, [active?.id, active?.distanceMeters, distancePreview]);
-
-  React.useEffect(() => {
-    if (!active) { setGpsStatus(null); return; }
-    let cancelled = false;
-    const refresh = async () => {
-      const status = await getLatestGpsStatus();
-      if (!cancelled) setGpsStatus(status);
-    };
-    void refresh();
-    const timer = setInterval(() => void refresh(), 2000);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [active?.id]);
-
-  const selectedEndReason = TEXT_REASONS.has(endReason as EndReason) ? endReasonDetails.trim() : endReason;
-  const displayedKilometres = distancePreview ?? liveDistance ?? active?.distanceMeters ?? 0;
-  const gpsAgeSeconds = gpsStatus ? Math.max(0, (Date.now() - Date.parse(gpsStatus.capturedAt)) / 1000) : null;
-  const accuracyGood = gpsStatus != null && gpsStatus.accuracyMeters <= 50;
-  const gpsFresh = gpsAgeSeconds != null && gpsAgeSeconds <= 15;
-  const gpsStatusLabel = !gpsStatus ? "Waiting for GPS fix" : !gpsFresh ? "GPS update delayed" : accuracyGood ? "Good" : "Weak";
+  function chooseMode(mode: RideMode) {
+    setRideMode(mode);
+    if (mode === "open") setSelectedRunsheetIds([]);
+    setError(null);
+  }
 
   return (
     <Screen>
-      <ScreenHeader title="Open trip" subtitle="Track distance for a trip outside a runsheet" />
-      {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body><Button title="Open location settings" variant="secondary" onPress={() => void Linking.openSettings()} style={{ marginTop: 12 }} /></Panel> : null}
+      <ScreenHeader title="Open trip" subtitle="Record distance from the vehicle odometer" />
+      {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body></Panel> : null}
       {current.isError ? <Panel><Body>Could not load the trip status. Pull to refresh and try again.</Body></Panel> : null}
 
-      <View style={styles.tripState}>
-        <Button
-          title="Start Trip"
-          loading={start.isPending}
-          disabled={Boolean(active) || !Number.isFinite(Number(startMeter)) || Number(startMeter) < 0 || !startMeter.trim()}
-          hint={active ? "A trip is already in progress" : undefined}
-          onPress={() => start.mutate()}
-          style={styles.primaryButton}
-        />
-        {!active ? <Input label="Start meter reading (km)" value={startMeter} onChangeText={setStartMeter} placeholder="e.g. 12540.5" keyboardType="decimal-pad" /> : null}
-        {active ? (
-          <>
-          <Label color={colors.primary}>TRIP IN PROGRESS</Label>
-          <Title color={colors.statusGood} style={styles.kilometres}>{(displayedKilometres / 1000).toFixed(1)} KM</Title>
-          <Small>Distance travelled</Small>
-          <View style={[styles.gpsStatus, { borderColor: accuracyGood && gpsFresh ? colors.statusGood : colors.statusWarn }]}>
-            <Body>GPS {gpsStatusLabel}</Body>
-            <Small>{gpsStatus ? `Accuracy ${Math.round(gpsStatus.accuracyMeters)} m · Speed ${(gpsStatus.speedMps * 3.6).toFixed(1)} km/h` : "Waiting for the first location fix..."}</Small>
-            {gpsStatus && !accuracyGood ? <Small color={colors.statusWarn}>Waiting for accuracy of 50 m or better.</Small> : null}
-            {gpsStatus && !gpsFresh ? <Small color={colors.statusWarn}>No fresh GPS point for over 15 seconds. Check location and battery settings.</Small> : null}
-          </View>
-          {distancePreview == null ? (
-            <Input label="End meter reading (km)" value={endMeter} onChangeText={setEndMeter} placeholder="e.g. 12541.2" keyboardType="decimal-pad" />
-          ) : null}
-          {distancePreview == null ? (
-            <Button title="End Trip" variant="danger" loading={end.isPending} onPress={() => void previewDistance()} style={styles.primaryButton} />
-          ) : (
-            <View style={styles.saveSection}>
-              <Label>TRIP REASON</Label>
-              <Pressable onPress={() => setEndReasonPicker(true)} style={[styles.select, { borderColor: endReason ? colors.primary : colors.border, backgroundColor: colors.surface }]}>
-                <Body>{endReason || "Select a reason"}</Body>
-              </Pressable>
-              {TEXT_REASONS.has(endReason as EndReason) ? (
-                <Input
-                  label={`${endReason} reason`}
-                  value={endReasonDetails}
-                  onChangeText={setEndReasonDetails}
-                  placeholder="Enter the reason"
-                  multiline
-                />
-              ) : null}
-              <Button title="Save Trip" loading={end.isPending} disabled={!selectedEndReason} onPress={() => end.mutate()} style={styles.primaryButton} />
-            </View>
-          )}
-          </>
-        ) : null}
-      </View>
+      {!active ? (
+        <View style={styles.tripState}>
+          <Input label="Start meter reading (km)" value={startMeter} onChangeText={setStartMeter} placeholder="e.g. 12540.5" keyboardType="decimal-pad" />
+          <Button title="Start Trip" disabled={!startMeter.trim() || !Number.isFinite(startValue) || startValue < 0} onPress={() => setStartPicker(true)} style={styles.primaryButton} />
+          <Small style={styles.helper}>After Start Trip, choose one or more runsheets, or choose Open rider.</Small>
+        </View>
+      ) : (
+        <View style={styles.tripState}>
+          <Label color={colors.primary}>RUNNING</Label>
+          <Title color={colors.statusGood} style={styles.kilometres}>{selectedRunsheets.length ? selectedRunsheets.map((r) => r.code).join(", ") : (active.runsheetIds?.length ? active.runsheetIds.join(", ") : "OPEN RIDER")}</Title>
+          <Small>Start meter {(active.startOdometerMeters ?? 0) / 1000} km · GPS distance is not used</Small>
+          <Input label="End meter reading (km)" value={endMeter} onChangeText={setEndMeter} placeholder="e.g. 12541.2" keyboardType="decimal-pad" />
+          {previewKm != null ? <Panel style={{ borderColor: colors.primary }}><Body>Calculated distance</Body><Title color={colors.primary}>{previewKm.toFixed(1)} km</Title><Small>End meter minus start meter</Small></Panel> : null}
+          <Button title="End Trip" loading={end.isPending} disabled={!endMeter.trim() || !Number.isFinite(endValue) || endValue < 0} onPress={() => end.mutate()} style={styles.primaryButton} />
+        </View>
+      )}
 
-      <Modal visible={endReasonPicker} transparent animationType="slide" onRequestClose={() => setEndReasonPicker(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setEndReasonPicker(false)}>
+      <Modal visible={startPicker} transparent animationType="slide" onRequestClose={() => setStartPicker(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setStartPicker(false)}>
           <View style={[styles.sheet, { backgroundColor: colors.card }]}>
-            <Title>Select trip reason</Title>
-            {END_REASONS.map((option) => (
-              <Pressable key={option} onPress={() => { setEndReason(option); setEndReasonPicker(false); }} style={styles.reasonOption}>
-                <Body>{option}</Body>
-              </Pressable>
-            ))}
+            <Title>Choose trip</Title>
+            <Small>Select one or more runsheets, or choose Open rider.</Small>
+            <ScrollView style={styles.list}>
+              {(runsheets.data ?? []).map((run: RunSheet) => {
+                const selected = selectedRunsheetIds.includes(run.id);
+                return <Pressable key={run.id} onPress={() => { chooseMode("runsheet"); setSelectedRunsheetIds((ids) => selected ? ids.filter((id) => id !== run.id) : [...ids, run.id]); }} style={[styles.option, { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary : colors.surface }]}><Body color={selected ? colors.primaryForeground : colors.foreground}>{run.code}</Body><Small color={selected ? colors.primaryForeground : colors.mutedForeground}>{run.riderName} · {run.plannedCount} parcels · {run.status}</Small></Pressable>;
+              })}
+              <Pressable onPress={() => { chooseMode("open"); setSelectedRunsheetIds([]); setReasonPicker(true); }} style={[styles.option, { borderColor: rideMode === "open" ? colors.primary : colors.border, backgroundColor: rideMode === "open" ? colors.primary : colors.surface }]}><Body color={rideMode === "open" ? colors.primaryForeground : colors.foreground}>Open rider</Body><Small color={rideMode === "open" ? colors.primaryForeground : colors.mutedForeground}>No runsheet · choose a reason</Small></Pressable>
+            </ScrollView>
+            {rideMode === "open" ? <Pressable onPress={() => setReasonPicker(true)} style={[styles.select, { borderColor: reason ? colors.primary : colors.border, backgroundColor: colors.surface }]}><Body>{reason || "Select Open rider reason"}</Body></Pressable> : null}
+            <Button title="Start Trip" loading={start.isPending} disabled={rideMode === "runsheet" ? selectedRunsheetIds.length === 0 : !reason} onPress={() => start.mutate()} style={styles.primaryButton} />
+            <Button title="Cancel" variant="ghost" onPress={() => setStartPicker(false)} />
+          </View>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={reasonPicker} transparent animationType="slide" onRequestClose={() => setReasonPicker(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setReasonPicker(false)}>
+          <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+            <Title>Select Open rider reason</Title>
+            {OPEN_RIDE_REASONS.map((option) => <Pressable key={option} onPress={() => { setReason(option); setReasonPicker(false); }} style={styles.reasonOption}><Body>{option}</Body></Pressable>)}
           </View>
         </Pressable>
       </Modal>
@@ -221,13 +150,14 @@ export default function OpenRideScreen() {
 }
 
 const styles = StyleSheet.create({
-  tripState: { alignItems: "center", paddingTop: 28, paddingHorizontal: 20 },
+  tripState: { alignItems: "center", paddingTop: 28, paddingHorizontal: 20, width: "100%" },
   primaryButton: { width: "100%", marginTop: 14 },
-  kilometres: { fontSize: 48, lineHeight: 56, letterSpacing: 1.5, marginTop: 18 },
-  gpsStatus: { width: "100%", borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 16, gap: 3 },
-  saveSection: { width: "100%", marginTop: 34 },
-  select: { minHeight: 52, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14, marginTop: 10 },
+  kilometres: { fontSize: 28, lineHeight: 36, marginTop: 18, textAlign: "center" },
+  helper: { marginTop: 12, textAlign: "center" },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,.55)", justifyContent: "flex-end" },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
+  sheet: { maxHeight: "86%", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
+  list: { marginTop: 12 },
+  option: { borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 10, gap: 4 },
+  select: { minHeight: 52, borderWidth: 1, borderRadius: 14, justifyContent: "center", paddingHorizontal: 14, marginTop: 10 },
   reasonOption: { minHeight: 52, justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(128,128,128,.35)" },
 });

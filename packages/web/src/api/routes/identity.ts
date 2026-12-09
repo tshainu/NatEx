@@ -114,6 +114,18 @@ export const me = authedProc.handler(({ context }) => ({
   deviceId: context.principal.deviceId,
 }));
 
+export const registerPushToken = authedProc
+  .input(z.object({ token: z.string().max(300).nullable() }))
+  .handler(({ input, context }) =>
+    mutate(context, input, {
+      route: "identity.registerPushToken",
+      entity: "identity_user",
+      entityId: () => context.principal.userId,
+      action: "identity.push_token_registered",
+      idempotency: false,
+    }, () => identityService.registerPushToken(context.principal.userId, input.token)),
+  );
+
 /** Live field-role discovery for this caller only; this does not alter JWT scope. */
 export const mobileWorkspaces = authedProc.handler(({ context }) => {
   const scope = context.principal.scope;
@@ -367,6 +379,7 @@ export const identity = {
   verifyOtp,
   refresh,
   me,
+  registerPushToken,
   mobileWorkspaces,
   switchMobileRole,
   logout,
