@@ -53,7 +53,7 @@ export const GROUP_LABEL: Record<StatusGroup, string> = {
 export const STATUS_COLOUR: Record<string, string> = {
   PickedUp: "#D87319",
   AtOriginHub: "#0EA5E9",
-  Bagged: "#EBEF70",
+  Bagged: "#EB6D06",
   InTransit: "#B539DE",
 };
 
