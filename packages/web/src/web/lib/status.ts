@@ -49,12 +49,20 @@ export const GROUP_LABEL: Record<StatusGroup, string> = {
   bad: "Failed",
 };
 
+/** Individual operational colours override the broader status-group colour. */
+export const STATUS_COLOUR: Record<string, string> = {
+  PickedUp: "#D87319",
+  AtOriginHub: "#0EA5E9",
+  Bagged: "#EBEF70",
+  InTransit: "#B539DE",
+};
+
 export function statusGroup(status: string): StatusGroup {
   return GROUPS[status] ?? "created";
 }
 
 export function statusColour(status: string): string {
-  return GROUP_COLOUR[statusGroup(status)];
+  return STATUS_COLOUR[status] ?? GROUP_COLOUR[statusGroup(status)];
 }
 
 /** Order the ops board counts sensibly rather than alphabetically. */
