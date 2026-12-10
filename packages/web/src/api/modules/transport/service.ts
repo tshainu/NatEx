@@ -218,9 +218,10 @@ function bagScope(scope: Principal, branchIds?: string[]) {
   return or(inArray(bag.branchId, ids), inArray(bag.destHubId, ids));
 }
 
-function tripScope(scope: Principal) {
+async function tripScope(scope: Principal) {
   if (isGlobalScope(scope.role)) return undefined;
-  return or(eq(trip.branchId, scope.branchId), eq(trip.destHubId, scope.branchId));
+  const ids = (await identity.operationalBranchScope(scope)) ?? [];
+  return ids.length ? or(inArray(trip.branchId, ids), inArray(trip.destHubId, ids)) : sql`0 = 1`;
 }
 
 /**
@@ -230,7 +231,7 @@ function tripScope(scope: Principal) {
  */
 async function assertBagVisible(row: BagRow, scope: Principal): Promise<void> {
   if (isGlobalScope(scope.role)) return;
-  const branchIds = await identity.operationsBranchScope(scope.branchId);
+  const branchIds = (await identity.operationalBranchScope(scope)) ?? [];
   if (branchIds.includes(row.branchId) || branchIds.includes(row.destHubId)) return;
   errors.forbidden("This bag belongs to another branch.", { bagBranchId: row.branchId });
 }
@@ -514,8 +515,8 @@ export async function listBags(
   // bags belonging to their assigned hub, not sibling operational branches.
   const branchIds = isGlobalScope(scope.role)
     ? undefined
-    : scope.role === "ops"
-      ? await identity.operationsBranchScope(scope.branchId)
+    : (scope.role === "ops" || scope.roles.includes("regional_manager"))
+      ? (await identity.operationalBranchScope(scope)) ?? []
       : [scope.branchId];
   const filters = [bagScope(scope, branchIds)];
   if (filter.status?.length) filters.push(inArray(bag.status, filter.status));
@@ -1387,7 +1388,7 @@ export async function linehaulBoard(scope: Principal) {
   const rows = await db
     .select()
     .from(trip)
-    .where(and(...[tripScope(scope)].filter((f) => f !== undefined)))
+    .where(and(...[(await tripScope(scope))].filter((f) => f !== undefined)))
     .orderBy(desc(trip.createdAt))
     .limit(100);
 
@@ -2181,7 +2182,7 @@ export async function baggableParcels(scope: Principal) {
 
 /** Counts for the transport dashboard header. */
 export async function transportCounts(scope: Principal) {
-  const branchIds = isGlobalScope(scope.role) ? undefined : await identity.operationsBranchScope(scope.branchId);
+  const branchIds = isGlobalScope(scope.role) ? undefined : (await identity.operationalBranchScope(scope)) ?? [];
   const [bagRows, tripRows, exceptions] = await Promise.all([
     db
       .select({ status: bag.status, value: count() })
@@ -2191,7 +2192,7 @@ export async function transportCounts(scope: Principal) {
     db
       .select({ status: trip.status, value: count() })
       .from(trip)
-      .where(and(...[tripScope(scope)].filter((f) => f !== undefined)))
+      .where(and(...[(await tripScope(scope))].filter((f) => f !== undefined)))
       .groupBy(trip.status),
     db
       .select({ value: count() })
@@ -2323,7 +2324,7 @@ export async function movementReport(input: MovementReportInput, scope: Principa
   }
   const authorizedBranchIds = isGlobalScope(scope.role)
     ? null
-    : await identity.operationsBranchScope(scope.branchId);
+    : (await identity.operationalBranchScope(scope)) ?? [];
   for (const locationId of [input.branchId, input.hubId]) {
     if (locationId && authorizedBranchIds !== null && !authorizedBranchIds.includes(locationId)) {
       errors.forbidden("You may only report on your assigned branch/hub and its direct child branches.");

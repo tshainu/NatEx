@@ -17,6 +17,8 @@ await setup.execute(`CREATE TABLE identity_branch (
  counter_rate_card_id TEXT, created_at INTEGER NOT NULL
 )`);
 await setup.execute(`CREATE TABLE identity_user (id TEXT PRIMARY KEY, branch_id TEXT, role TEXT, roles TEXT, username TEXT, password_hash TEXT, name TEXT, phone TEXT, device_id TEXT, status TEXT, merchant_id TEXT, created_at INTEGER)`);
+await setup.execute(`CREATE TABLE identity_region (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, manager_user_id TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL)`);
+await setup.execute(`CREATE TABLE identity_region_branch (region_id TEXT NOT NULL, branch_id TEXT NOT NULL, PRIMARY KEY (region_id, branch_id))`);
 await setup.execute(`CREATE TABLE merchants_merchant (id TEXT PRIMARY KEY, branch_id TEXT, pickup_rider_id TEXT, name TEXT, vat_no TEXT, address TEXT, lat_e6 INTEGER, lng_e6 INTEGER, contact_name TEXT, contact_phone TEXT, rate_card_id TEXT, cod_enabled INTEGER, pod_policy TEXT, status TEXT, created_at INTEGER)`);
 await setup.execute(`CREATE TABLE routing_zone (id TEXT PRIMARY KEY, name TEXT, branch_id TEXT, min_lat_e6 INTEGER, min_lng_e6 INTEGER, max_lat_e6 INTEGER, max_lng_e6 INTEGER, ring TEXT, serviceable INTEGER, created_at INTEGER)`);
 const identity = await import("./service");
@@ -62,6 +64,18 @@ describe("branch status and optional coordinates (isolated SQLite)", () => {
     await setup.execute({ sql: "DELETE FROM identity_branch WHERE id IN (?, ?)", args: [child!.id, otherChild!.id] });
     await setup.execute({ sql: "DELETE FROM identity_branch WHERE id IN (?, ?)", args: [hub!.id, otherHub!.id] });
   });
+  test("Regional Manager scope follows assigned regions and fails closed when unassigned", async () => {
+    const north = await identity.createBranch({ code: "RMSN", name: "RM scope north", address: "North Road", type: "hub" });
+    const south = await identity.createBranch({ code: "RMSS", name: "RM scope south", address: "South Road", type: "hub" });
+    const outside = await identity.createBranch({ code: "RMSO", name: "RM scope outside", address: "Outside Road", type: "hub" });
+    await setup.execute({ sql: "INSERT INTO identity_user(id,branch_id,role,roles,name,phone,status,created_at) VALUES(?,?,?,?,?,?,?,?)", args: ["rm-scope-user", north!.id, "regional_manager", '["regional_manager"]', "Regional scope user", "+94770000001", "active", Date.now()] });
+    const created = await identity.createRegion({ name: "RM test region", managerUserId: "rm-scope-user", branchIds: [north!.id, south!.id] });
+    expect(created.managerUserId).toBe("rm-scope-user");
+    expect(await identity.regionalManagerBranchScope("rm-scope-user")).toEqual(expect.arrayContaining([north!.id, south!.id]));
+    expect(await identity.regionalManagerBranchScope("unassigned-rm")).toEqual([]);
+    expect(await identity.reportBranchScope({ userId: "rm-scope-user", name: "RM", role: "regional_manager", roles: ["regional_manager"], branchId: outside!.id })).toEqual(expect.arrayContaining([north!.id, south!.id]));
+  });
+
   test("stores an optional branch telephone and validates edits without inventing one", async () => {
     const withPhone = await identity.createBranch({ code: "P01", name: "Receipt phone branch", address: "Phone Street, Colombo", phone: "011 234 5678", type: "branch" });
     expect(withPhone!.phone).toBe("011 234 5678");
@@ -96,7 +110,7 @@ describe("branch status and optional coordinates (isolated SQLite)", () => {
   test("new bags and trips reject inactive branches without deleting historical branch data", async () => {
     await expect(transport.createBag({ originHubId: branchId, destHubId: geocodedId }, actor)).rejects.toThrow("inactive");
     await expect(transport.createTrip({ originHubId: branchId, destHubId: geocodedId, vehicleRegistration: "TEST-001" }, actor)).rejects.toThrow("inactive");
-    expect(Number((await setup.execute("SELECT count(*) AS n FROM identity_branch")).rows[0].n)).toBe(3);
+    expect(Number((await setup.execute("SELECT count(*) AS n FROM identity_branch")).rows[0].n)).toBe(6);
   });
   test("pickup, direct merchant creation and new runsheets cannot bypass inactive branch restrictions", async () => {
     await setup.execute({ sql: "INSERT INTO merchants_merchant(id,branch_id,name,status) VALUES(?,?,?,?)", args: ["inactive-merchant", branchId, "Inactive branch merchant", "active"] });

@@ -7,7 +7,7 @@ import { isGlobalScope, isUltimateAdminRole, type Principal } from "../../shared
 import { districtFromAddress } from "../../shared/address";
 import type { DbTransaction } from "../../database/transaction";
 import { enqueue } from "../../shared/outbox";
-import { getBranch, requireActiveBranch } from "../identity/service";
+import { getBranch, operationalBranchScope, requireActiveBranch } from "../identity/service";
 
 /**
  * MODULE: merchants. The ONLY file that reads merchants_* tables (§4).
@@ -227,7 +227,7 @@ export async function createStaffOnboardingRequest(
   actor: Principal,
   now = new Date(),
 ): Promise<MerchantOnboardingRequestRow> {
-  if (actor.role !== "ops" && actor.role !== "rider") errors.forbidden("Only Operations staff or riders can submit an onboarding request.");
+  if (actor.role !== "ops" && !actor.roles.includes("regional_manager") && actor.role !== "rider") errors.forbidden("Only Operations staff or riders can submit an onboarding request.");
   const branchId = actor.branchId;
   if (!branchId) errors.forbidden("An allocated branch is required to submit an onboarding request.");
   await requireActiveBranch(branchId);
@@ -244,7 +244,7 @@ export async function createStaffOnboardingRequest(
 }
 
 function assertOnboardingRequestRole(scope: Principal): void {
-  if (!(scope.role === "admin" || scope.role === "ops" || scope.role === "gom" || isUltimateAdminRole(scope.role))) errors.forbidden("Onboarding requests are available only to Operations and Admin.");
+  if (!(scope.role === "admin" || scope.role === "ops" || scope.roles.includes("regional_manager") || scope.role === "gom" || isUltimateAdminRole(scope.role))) errors.forbidden("Onboarding requests are available only to Operations and Admin.");
 }
 
 export async function listStaffOnboardingRequests(
@@ -254,9 +254,10 @@ export async function listStaffOnboardingRequests(
   assertOnboardingRequestRole(scope);
   const page = Math.max(1, input.page);
   const pageSize = Math.min(100, Math.max(1, input.pageSize));
+  const allowed = scope.roles.includes("regional_manager") ? (await operationalBranchScope(scope)) ?? [] : null;
   const filters = [
     input.status ? eq(merchantOnboardingRequest.status, input.status) : undefined,
-    scope.role === "ops" ? eq(merchantOnboardingRequest.branchId, scope.branchId) : undefined,
+    scope.role === "ops" ? eq(merchantOnboardingRequest.branchId, scope.branchId) : allowed ? (allowed.length ? inArray(merchantOnboardingRequest.branchId, allowed) : eq(merchantOnboardingRequest.branchId, "__none__")) : undefined,
   ].filter((filter) => filter !== undefined);
   const where = filters.length ? and(...filters) : undefined;
   const [rows, [total]] = await Promise.all([
@@ -269,9 +270,10 @@ export async function listStaffOnboardingRequests(
 
 export async function staffOnboardingRequestCount(scope: Principal): Promise<{ pendingCount: number }> {
   assertOnboardingRequestRole(scope);
+  const allowed = scope.roles.includes("regional_manager") ? (await operationalBranchScope(scope)) ?? [] : null;
   const filters = [
     eq(merchantOnboardingRequest.status, "pending"),
-    scope.role === "ops" ? eq(merchantOnboardingRequest.branchId, scope.branchId) : undefined,
+    scope.role === "ops" ? eq(merchantOnboardingRequest.branchId, scope.branchId) : allowed ? (allowed.length ? inArray(merchantOnboardingRequest.branchId, allowed) : eq(merchantOnboardingRequest.branchId, "__none__")) : undefined,
   ].filter((filter) => filter !== undefined);
   const [row] = await db.select({ value: count() }).from(merchantOnboardingRequest).where(and(...filters));
   return { pendingCount: row?.value ?? 0 };
@@ -279,10 +281,11 @@ export async function staffOnboardingRequestCount(scope: Principal): Promise<{ p
 
 /** Commission is earned only once NOS approves the enrollment: LKR 1,500 per merchant. */
 export async function riderEnrollmentCommissionReport(scope: Principal) {
-  if (!isGlobalScope(scope.role) && scope.role !== "ops") errors.forbidden("Only NOS and Operations can view enrollment commissions.");
+  if (!isGlobalScope(scope.role) && scope.role !== "ops" && !scope.roles.includes("regional_manager")) errors.forbidden("Only NOS and Operations can view enrollment commissions.");
+  const allowed = scope.roles.includes("regional_manager") ? (await operationalBranchScope(scope)) ?? [] : null;
   const filters = [
     eq(merchantOnboardingRequest.status, "approved"),
-    scope.role === "ops" ? eq(merchantOnboardingRequest.branchId, scope.branchId) : undefined,
+    scope.role === "ops" ? eq(merchantOnboardingRequest.branchId, scope.branchId) : allowed ? (allowed.length ? inArray(merchantOnboardingRequest.branchId, allowed) : eq(merchantOnboardingRequest.branchId, "__none__")) : undefined,
   ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
   const rows = await db.select().from(merchantOnboardingRequest).where(and(...filters)).orderBy(desc(merchantOnboardingRequest.approvedAt));
   return {
@@ -298,6 +301,7 @@ export async function getStaffOnboardingRequest(id: string, scope: Principal): P
   const [row] = await db.select().from(merchantOnboardingRequest).where(eq(merchantOnboardingRequest.id, id)).limit(1);
   if (!row) errors.notFound("Merchant onboarding request");
   if (scope.role === "ops" && row!.branchId !== scope.branchId) errors.forbidden("This onboarding request belongs to another branch.");
+  if (scope.roles.includes("regional_manager") && !((await operationalBranchScope(scope)) ?? []).includes(row!.branchId)) errors.forbidden("This onboarding request belongs outside your assigned region.");
   return row!;
 }
 

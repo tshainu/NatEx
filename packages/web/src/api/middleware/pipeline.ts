@@ -38,7 +38,7 @@ export const authedProc = publicProc.use(withAuth);
 export const mfaProc = publicProc.use(withAuthAllowingPendingMfa);
 
 export const riderProc = authedProc.use(requireRole("rider"));
-export const opsProc = authedProc.use(requireRole("ops", "admin", "gom", "super_admin", "nos_admin"));
+export const opsProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"));
 export const attendanceEntryProc = authedProc.use(requireRole("hr", "ops", "admin", "gom", "super_admin", "nos_admin"));
 export const financeProc = authedProc.use(requireRole("finance", "admin", "gom"));
 export const hrProc = authedProc.use(requireRole("hr", "admin", "gom"));
@@ -52,7 +52,7 @@ export const regionalReadProc = authedProc.use(requireRole("ops", "admin", "fina
  * them, ops supervises, admin overrides. Riders are deliberately excluded —
  * a rider hands parcels *to* a hub, it never bags or seals them.
  */
-export const transportProc = authedProc.use(requireRole("transport", "ops", "admin", "gom", "super_admin", "nos_admin"));
+export const transportProc = authedProc.use(requireRole("transport", "ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"));
 export const adminProc = authedProc.use(requireRole("admin", "gom", "super_admin", "nos_admin"));
 export const smsPlatformProc = authedProc.use(requireRole("hr", "admin", "gom", "super_admin", "nos_admin"));
 /** Company dashboard and system-control surfaces are restricted to roles created in the backend. */
@@ -64,13 +64,13 @@ export const merchantProc = authedProc.use(requireRole("merchant"));
  * a rider's behalf when a device is dead, admin overrides. Transport is
  * excluded — a hub never delivers to a consignee.
  */
-export const doorstepProc = authedProc.use(requireRole("rider", "ops", "admin", "gom"));
+export const doorstepProc = authedProc.use(requireRole("rider", "ops", "regional_manager", "admin", "gom"));
 /**
  * The NDR queue is answered by the merchant whose parcel it is, or by ops on
  * their behalf when the SLA clock runs out (§8). The service row-scopes a
  * merchant principal to its own rows.
  */
-export const ndrProc = authedProc.use(requireRole("merchant", "ops", "admin", "gom"));
+export const ndrProc = authedProc.use(requireRole("merchant", "ops", "regional_manager", "admin", "gom"));
 /**
  * Disputes and claims (§10 M4): raised by a merchant or by the desks on its
  * behalf, decided by finance. Riders and transport have no part in a claim.

@@ -12,7 +12,7 @@ import * as codService from "../modules/cod/service";
 import * as parcelsService from "../modules/parcels/service";
 import { errors } from "../shared/errors";
 import { isGlobalScope } from "../shared/auth";
-import { listBranches, operationsBranchScope } from "../modules/identity/service";
+import { listBranches, operationalBranchScope } from "../modules/identity/service";
 
 const colomboDateSchema = z
   .string()
@@ -39,7 +39,7 @@ export const reconciliationReport = opsProc
     const isAdmin = isGlobalScope(context.principal.role);
     const branchId = context.principal.branchId;
     if (!isAdmin && !branchId) errors.forbidden("This operations account is not assigned to a branch.");
-    const authorizedBranchIds = isAdmin ? null : await operationsBranchScope(branchId!);
+    const authorizedBranchIds = isAdmin ? null : (await operationalBranchScope(context.principal)) ?? [];
     if (
       input.branchId &&
       authorizedBranchIds !== null &&
@@ -93,7 +93,7 @@ export const reconciliationReport = opsProc
     };
   });
 
-const riderReportProc = authedProc.use(requireRole("ops", "admin", "gom", "super_admin", "nos_admin", "hr", "finance", "rider"));
+const riderReportProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin", "hr", "finance", "rider"));
 
 export const riderReport = riderReportProc
   .input(z.object({
@@ -111,8 +111,8 @@ export const riderReport = riderReportProc
     const global = isGlobalScope(principal.role);
     const authorizedBranchIds = global
       ? null
-      : principal.role === "ops" && principal.branchId
-        ? await operationsBranchScope(principal.branchId)
+      : (principal.roles.includes("ops") || principal.roles.includes("regional_manager"))
+        ? (await operationalBranchScope(principal)) ?? []
         : [principal.branchId];
     if (input.branchId && authorizedBranchIds !== null && !authorizedBranchIds.includes(input.branchId)) errors.forbidden("The requested branch is outside your authorized report scope.");
     if (input.riderId && principal.role === "rider" && input.riderId !== principal.userId) errors.forbidden("Riders may only view their own rider report.");
@@ -237,8 +237,8 @@ export const merchantSettlementReport = riderReportProc
     if (input.enteredFrom > input.enteredTo) errors.badRequest("Report start date must be on or before the end date.");
     const principal = context.principal;
     const global = isGlobalScope(principal.role);
-    const authorizedBranchIds = global ? null : principal.role === "ops" && principal.branchId
-      ? await operationsBranchScope(principal.branchId)
+    const authorizedBranchIds = global ? null : (principal.roles.includes("ops") || principal.roles.includes("regional_manager"))
+      ? (await operationalBranchScope(principal)) ?? []
       : principal.branchId ? [principal.branchId] : [];
     if (input.branchId && authorizedBranchIds !== null && !authorizedBranchIds.includes(input.branchId)) errors.forbidden("The requested branch is outside your authorized report scope.");
     if (input.riderId && principal.role === "rider" && input.riderId !== principal.userId) errors.forbidden("Riders may only view their own settlement report.");

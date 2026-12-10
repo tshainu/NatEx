@@ -44,6 +44,10 @@ function hasUltimateAdminRole(scope: Pick<Principal, "role" | "roles">): boolean
   return isUltimateAdminRole(scope.role) || scope.roles.some(isUltimateAdminRole);
 }
 
+function isOperationsRole(scope: Pick<Principal, "role" | "roles">): boolean {
+  return scope.role === "ops" || scope.roles.includes("ops") || scope.roles.includes("regional_manager");
+}
+
 /**
  * MODULE: parcels. The ONLY file that reads parcels_* tables (PROJECT.md §4).
  * Other modules call these functions; they never SELECT these tables.
@@ -165,10 +169,8 @@ function allocatedBranchFilter(scope: Principal) {
  * through originBranchId.
  */
 async function parcelRegisterScopeFilter(scope: Principal) {
-  if (isGlobalScope(scope.role) || hasUltimateAdminRole(scope) || scope.role !== "ops") return scopeFilter(scope);
-  const branchId = scope.branchId;
-  if (typeof branchId !== "string" || !branchId.trim()) return sql`0 = 1`;
-  const senderBranchIds = await identityService.operationsBranchScope(branchId);
+  if (isGlobalScope(scope.role) || hasUltimateAdminRole(scope) || !isOperationsRole(scope)) return scopeFilter(scope);
+  const senderBranchIds = (await identityService.operationalBranchScope(scope)) ?? [];
   return senderBranchIds.length
     ? or(inArray(parcel.originBranchId, senderBranchIds), inArray(parcel.branchId, senderBranchIds))
     : sql`0 = 1`;
@@ -181,8 +183,8 @@ async function assertVisible(row: ParcelRow, scope: Principal): Promise<void> {
     if (row.merchantId !== scope.merchantId) errors.notFound("Parcel");
     return;
   }
-  const visibleBranchIds = scope.role === "ops" && scope.branchId
-    ? await identityService.operationsBranchScope(scope.branchId)
+  const visibleBranchIds = isOperationsRole(scope)
+    ? (await identityService.operationalBranchScope(scope)) ?? []
     : [scope.branchId];
   if (!visibleBranchIds.includes(row.branchId)) {
     errors.forbidden("This parcel belongs to another branch.", {
@@ -198,11 +200,8 @@ async function assertReadable(row: ParcelRow, scope: Principal): Promise<void> {
     if (row.merchantId !== scope.merchantId) errors.notFound("Parcel");
     return;
   }
-  if (scope.role === "ops") {
-    const branchId = scope.branchId;
-    const visibleBranchIds = typeof branchId === "string" && branchId.trim()
-      ? await identityService.operationsBranchScope(branchId)
-      : [];
+  if (isOperationsRole(scope)) {
+    const visibleBranchIds = (await identityService.operationalBranchScope(scope)) ?? [];
     if (
       visibleBranchIds.includes(row.branchId) ||
       Boolean(row.originBranchId && visibleBranchIds.includes(row.originBranchId))
@@ -265,12 +264,12 @@ export async function getParcelDetail(
     (await getParcelByAwb(awbOrId)) ?? (await getParcelById(awbOrId));
   if (!row) errors.notFound("Parcel");
   await assertReadable(row!, scope);
-  const operationsBranches = scope.role === "ops"
-    ? await identityService.operationsBranchScope(scope.branchId)
+  const operationsBranches = isOperationsRole(scope)
+    ? (await identityService.operationalBranchScope(scope)) ?? []
     : [];
-  const inOperationsScope = scope.role === "ops" && operationsBranches.includes(row!.branchId);
+  const inOperationsScope = isOperationsRole(scope) && operationsBranches.includes(row!.branchId);
   const isUltimateAdmin = hasUltimateAdminRole(scope);
-  const readOnlyReason = scope.role === "ops" && !inOperationsScope
+  const readOnlyReason = isOperationsRole(scope) && !inOperationsScope
     ? "This parcel has left your branch. You can track its status and custody history, but the hub currently responsible for it must make operational updates."
     : null;
 
@@ -337,7 +336,7 @@ export async function editAtOriginHub(
   actor: Principal,
 ): Promise<ParcelRow> {
   const isUltimateAdmin = hasUltimateAdminRole(actor);
-  if (actor.role !== "ops" && !isUltimateAdmin) {
+  if (!isOperationsRole(actor) && !isUltimateAdmin) {
     errors.forbidden("Only hub managers, Demo Admin, or NOS Admin may edit parcels at the origin hub.");
   }
 
@@ -354,8 +353,8 @@ export async function editAtOriginHub(
       currentStatus: row!.status,
     });
   }
-  const operationsBranches = actor.role === "ops"
-    ? await identityService.operationsBranchScope(actor.branchId)
+  const operationsBranches = isOperationsRole(actor)
+    ? (await identityService.operationalBranchScope(actor)) ?? []
     : [];
   if (!isUltimateAdmin && !operationsBranches.includes(row!.branchId)) {
     errors.forbidden("A hub manager may edit only parcels currently assigned to their hub.");
@@ -1369,7 +1368,7 @@ export async function createRetailCounterBooking(
   actor: Principal,
 ): Promise<RetailCounterBookingResult> {
   const canAcceptAcrossBranches = actor.role === "admin" || actor.role === "gom" || isUltimateAdminRole(actor.role);
-  if (actor.role !== "ops" && !canAcceptAcrossBranches) {
+  if (!isOperationsRole(actor) && !canAcceptAcrossBranches) {
     errors.forbidden("Only branch Operations or Admin may accept a retail counter parcel.");
   }
   if (!canAcceptAcrossBranches && input.branchId !== actor.branchId) {
@@ -2034,8 +2033,8 @@ export async function parcelsAwaiting(
   scope: Principal,
   limit = 200,
 ): Promise<ParcelRow[]> {
-  const branchScope = scope.role === "ops" && scope.branchId
-    ? await identityService.operationsBranchScope(scope.branchId)
+  const branchScope = isOperationsRole(scope)
+    ? (await identityService.operationalBranchScope(scope)) ?? []
     : null;
   const filters = [
     inArray(parcel.status, statuses),

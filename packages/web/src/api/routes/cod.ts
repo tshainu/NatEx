@@ -42,19 +42,18 @@ const alertStatus = z.enum(["open", "acknowledged", "resolved"]);
 const money = z.number().int().positive();
 
 /** COD field reads: riders may read only their own position; desks may read any. */
-const riderCashReadProc = authedProc.use(requireRole("ops", "admin", "finance", "rider"));
+const riderCashReadProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "finance", "rider"));
 /** The ledger is available to desks, merchants, and a rider's own field session. */
-const ledgerReadProc = authedProc.use(requireRole("ops", "admin", "finance", "rider", "merchant"));
+const ledgerReadProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "finance", "rider", "merchant"));
 /** A deposit declaration is a rider/ops/admin action, never a finance or field-transport action. */
-const depositDeclareProc = authedProc.use(requireRole("rider", "ops", "admin"));
+const depositDeclareProc = authedProc.use(requireRole("rider", "ops", "regional_manager", "admin"));
 
 function assertRiderSelf(principal: { role: string; userId: string }, riderId: string, message: string): void {
   if (principal.role === "rider" && principal.userId !== riderId) errors.forbidden(message);
 }
 
-async function opsCodBranchScope(principal: { branchId?: string | null }, requestedBranchId?: string) {
-  if (!principal.branchId) errors.forbidden("This operations account is not assigned to a branch.");
-  const allowed = await identityService.codLedgerBranchScope(principal.branchId!);
+async function opsCodBranchScope(principal: Parameters<typeof identityService.operationalBranchScope>[0], requestedBranchId?: string) {
+  const allowed = (await identityService.operationalBranchScope(principal)) ?? [];
   if (requestedBranchId && !allowed.includes(requestedBranchId)) {
     errors.forbidden("The requested branch is outside your Admin-assigned COD scope.");
   }
@@ -105,7 +104,7 @@ export const entries = ledgerReadProc
       assertRiderSelf(principal, filters.riderId ?? principal.userId, "A rider can only read their own ledger entries.");
       return withRiderNames(await service.listEntries({ ...filters, riderId: principal.userId }));
     }
-    if (principal.role === "ops") {
+    if (identityService.isOperationsPrincipal(principal)) {
       const branchIds = await opsCodBranchScope(principal, branchId);
       return withRiderNames(await service.listEntries({ ...filters, branchIds }));
     }
@@ -126,7 +125,7 @@ export const reconciliation = deskProc
     }),
   )
   .handler(async ({ input, context }) => {
-    if (context.principal.role === "ops") {
+    if (identityService.isOperationsPrincipal(context.principal)) {
       const branchIds = await opsCodBranchScope(context.principal, input.branchId);
       return service.reconciliation({ ...input, branchIds });
     }
@@ -140,7 +139,7 @@ export const reconciliation = deskProc
 export const dailyFlow = deskProc
   .input(z.object({ days: z.number().int().min(7).max(90).default(30) }))
   .handler(async ({ input, context }) => {
-    const branchIds = context.principal.role === "ops" ? await opsCodBranchScope(context.principal) : undefined;
+    const branchIds = identityService.isOperationsPrincipal(context.principal) ? await opsCodBranchScope(context.principal) : undefined;
     return service.dailyFlow(input.days, new Date(), branchIds);
   });
 
@@ -149,7 +148,7 @@ export const riderCash = riderCashReadProc
   .input(z.object({ riderId: z.string().min(1) }))
   .handler(async ({ input, context }) => {
     assertRiderSelf(context.principal, input.riderId, "A rider can only read their own cash liability.");
-    const branchIds = context.principal.role === "ops" ? await opsCodBranchScope(context.principal) : undefined;
+    const branchIds = identityService.isOperationsPrincipal(context.principal) ? await opsCodBranchScope(context.principal) : undefined;
     const [cod, freight] = await Promise.all([
       service.riderCashLiability(input.riderId, branchIds),
       freightLedger.riderFreightLiability(input.riderId, branchIds),
@@ -170,7 +169,7 @@ export const riderCash = riderCashReadProc
 export const riderCashBoard = deskProc
   .input(z.object({}))
   .handler(async ({ context }) => {
-    const branchIds = context.principal.role === "ops" ? await opsCodBranchScope(context.principal) : undefined;
+    const branchIds = identityService.isOperationsPrincipal(context.principal) ? await opsCodBranchScope(context.principal) : undefined;
     return service.riderCashBoard(branchIds);
   });
 
@@ -182,7 +181,7 @@ export const myUndeposited = riderCashReadProc
     if (principal.role === "rider" && input.riderId && input.riderId !== principal.userId) {
       errors.forbidden("A rider can only see their own undeposited collections.");
     }
-    const branchIds = principal.role === "ops" ? await opsCodBranchScope(principal) : undefined;
+    const branchIds = identityService.isOperationsPrincipal(principal) ? await opsCodBranchScope(principal) : undefined;
     return service.undepositedCollections(target, branchIds);
   });
 
@@ -190,7 +189,7 @@ export const myUndeposited = riderCashReadProc
 export const stale = deskProc
   .input(z.object({}))
   .handler(async ({ context }) => {
-    const branchIds = context.principal.role === "ops" ? await opsCodBranchScope(context.principal) : undefined;
+    const branchIds = identityService.isOperationsPrincipal(context.principal) ? await opsCodBranchScope(context.principal) : undefined;
     return service.staleCollections(new Date(), branchIds);
   });
 
@@ -202,7 +201,7 @@ export const cashCeiling = riderCashReadProc
   .input(z.object({ riderId: z.string().min(1) }))
   .handler(async ({ input, context }) => {
     assertRiderSelf(context.principal, input.riderId, "A rider can only check their own cash ceiling.");
-    if (context.principal.role === "ops") {
+    if (identityService.isOperationsPrincipal(context.principal)) {
       const branchIds = await opsCodBranchScope(context.principal);
       const rider = await identityService.getUserById(input.riderId);
       if (!rider || !rider.roles.includes("rider") || !branchIds.includes(rider.branchId)) {
@@ -224,7 +223,7 @@ export const deposits = deskProc
     }),
   )
   .handler(async ({ input, context }) => {
-    if (context.principal.role === "ops") {
+    if (identityService.isOperationsPrincipal(context.principal)) {
       const branchIds = await opsCodBranchScope(context.principal, input.branchId);
       return service.listDeposits({ ...input, branchId: undefined, branchIds });
     }
@@ -243,7 +242,7 @@ export const depositPage = deskProc
     }),
   )
   .handler(async ({ input, context }) => {
-    const scopedInput = context.principal.role === "ops"
+    const scopedInput = identityService.isOperationsPrincipal(context.principal)
       ? { ...input, branchId: undefined, branchIds: await opsCodBranchScope(context.principal, input.branchId) }
       : { ...input, branchIds: input.branchId ? [input.branchId] : undefined };
     return {
@@ -289,7 +288,7 @@ export const declareDeposit = depositDeclareProc
     if (!onOwnBehalf && !input.riderId) {
       errors.badRequest("Naming the rider is required when recording a deposit on their behalf.");
     }
-    if ((principal.role === "rider" || principal.role === "ops") && input.branchId !== principal.branchId) {
+    if (principal.role === "rider" && input.branchId !== principal.branchId) {
       errors.forbidden("A rider or operations user can only declare a deposit at their assigned branch.");
     }
     const riderId = onOwnBehalf ? principal.userId : input.riderId!;

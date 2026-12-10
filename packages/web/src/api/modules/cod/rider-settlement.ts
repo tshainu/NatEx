@@ -5,7 +5,7 @@ import { riderSettlement, riderSettlementItem } from "../../database/schema/cod"
 import { getParcelById } from "../parcels/service";
 import { getMerchant } from "../merchants/service";
 import { chargeByParcel } from "../freight/ledger";
-import { operationsBranchScope } from "../identity/service";
+import { operationalBranchScope } from "../identity/service";
 import { isGlobalScope, type Principal } from "../../shared/auth";
 import { errors } from "../../shared/errors";
 import { auditInsert } from "../../shared/audit";
@@ -105,13 +105,13 @@ function assertManager(principal: Principal): void {
 
 async function branchIds(principal: Principal): Promise<string[] | null> {
   if (isGlobalScope(principal.role)) return null;
-  if (principal.role !== "ops") errors.forbidden("This account has no rider settlement branch scope.");
-  return operationsBranchScope(principal.branchId);
+  if (!principal.roles.includes("ops") && !principal.roles.includes("regional_manager")) errors.forbidden("This account has no rider settlement branch scope.");
+  return (await operationalBranchScope(principal)) ?? [];
 }
 
 function scopeWhere(principal: Principal, requestedBranchId?: string) {
   if (principal.role === "rider") return eq(runsheet.riderId, principal.userId);
-  if (principal.role === "ops") return eq(runsheet.branchId, requestedBranchId ?? principal.branchId);
+  if (principal.roles.includes("ops") || principal.roles.includes("regional_manager")) return requestedBranchId ? eq(runsheet.branchId, requestedBranchId) : undefined;
   return requestedBranchId ? eq(runsheet.branchId, requestedBranchId) : undefined;
 }
 
@@ -140,8 +140,8 @@ async function visibleRunsheet(id: string, principal: Principal) {
   const [row] = await db.select().from(runsheet).where(eq(runsheet.id, id)).limit(1);
   if (!row) errors.notFound("Runsheet");
   if (principal.role === "rider" && row!.riderId !== principal.userId) errors.forbidden("A rider may only use their own runsheet.");
-  if (principal.role === "ops") {
-    const allowed = await operationsBranchScope(principal.branchId);
+  if (principal.roles.includes("ops") || principal.roles.includes("regional_manager")) {
+    const allowed = (await operationalBranchScope(principal)) ?? [];
     if (!allowed.includes(row!.branchId)) errors.forbidden("This runsheet is outside your Operations branch scope.");
   }
   return row!;
@@ -157,6 +157,10 @@ async function settledByItem(itemIds: string[]) {
 }
 
 export async function listRunsheets(principal: Principal, input: { branchId?: string; from?: string; to?: string } = {}) {
+  if (input.branchId && !isGlobalScope(principal.role)) {
+    const allowed = (await operationalBranchScope(principal)) ?? [];
+    if (!allowed.includes(input.branchId)) errors.forbidden("This runsheet branch is outside your authorized scope.");
+  }
   const rows = await db.select().from(runsheet).where(and(scopeWhere(principal, input.branchId), input.from ? gte(runsheet.runDate, input.from) : undefined, input.to ? lt(runsheet.runDate, nextCalendarDay(input.to)) : undefined))
     .orderBy(desc(runsheet.runDate), asc(runsheet.code)).limit(500);
   const ids = rows.map((row) => row.id);
@@ -233,7 +237,7 @@ export async function decide(input: { id: string; decision: "confirmed" | "rejec
   assertManager(actor);
   const [current] = await db.select().from(riderSettlement).where(eq(riderSettlement.id, input.id));
   if (!current) errors.notFound("Rider settlement");
-  if (actor.role === "ops" && !(await operationsBranchScope(actor.branchId)).includes(current!.branchId)) errors.forbidden("This settlement is outside your Operations branch scope.");
+  if ((actor.roles.includes("ops") || actor.roles.includes("regional_manager")) && !((await operationalBranchScope(actor)) ?? []).includes(current!.branchId)) errors.forbidden("This settlement is outside your Operations branch scope.");
   if (current!.status !== "submitted") errors.conflict("Only submitted settlements can be confirmed or rejected.");
   if (input.decision === "rejected" && !input.reason?.trim()) errors.badRequest("A rejection reason is required.");
   return db.transaction(async (tx) => {

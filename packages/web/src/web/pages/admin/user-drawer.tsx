@@ -34,7 +34,7 @@ export interface ManagedUser {
   merchantId?: string | null;
 }
 
-const MFA_ROLES = new Set(["ops", "admin", "finance", "hr", "gom", "super_admin", "nos_admin"]);
+const MFA_ROLES = new Set(["ops", "regional_manager", "admin", "finance", "hr", "gom", "super_admin", "nos_admin"]);
 
 export function UserDrawer({
   user,

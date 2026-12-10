@@ -56,7 +56,7 @@ const OPS: PortalConfig = {
 const REGIONAL: PortalConfig = {
   portal: "ops",
   name: "Regional Management",
-  home: "/admin/regions",
+  home: "/ops/board",
   nav: [
     { label: "Region Management", to: "/admin/regions" },
     { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
@@ -277,7 +277,7 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
       { title: "Reports", items: REPORTS_NAV },
     ];
   }
-  if (role === "ops")
+  if (role === "ops" || role === "regional_manager")
     return [
       { title: "Operations", items: OPS.nav.filter((item) => !HUB_MANAGER_HIDDEN_PATHS.includes(item.to)) },
       { title: "Transport", items: TRANSPORT_NAV },
@@ -324,8 +324,8 @@ export function mayVisit(role: Role, path: string): boolean {
       path.startsWith("/ops/reports/merchants") ||
       path.startsWith("/ops/reports/cod")
     )
-      return ["ops", "admin", "hr", "finance", "rider", "transport"].includes(role);
-    if (role === "ops" || role === "admin") return true;
+      return ["ops", "regional_manager", "admin", "hr", "finance", "rider", "transport"].includes(role);
+    if (role === "ops" || role === "regional_manager" || role === "admin") return true;
     // Transport staff reach the custody screens only, matching the server gate.
     return role === "transport" && TRANSPORT_PATHS.some((prefix) => path.startsWith(prefix));
   }

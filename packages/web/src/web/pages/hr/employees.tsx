@@ -58,6 +58,7 @@ const JOB_TITLE_OPTIONS = [
   "HR Executive",
   "Accountant",
   "Hub Manager",
+  "Regional manager",
   "Rider",
   "Tech Support",
   "Software Engineer",

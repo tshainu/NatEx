@@ -5,7 +5,7 @@ import type { Principal } from "../../shared/auth";
 import { errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { getEmployee } from "./service";
-import { listBranches, reportBranchScope } from "../identity/service";
+import { listBranches, operationalBranchScope, reportBranchScope } from "../identity/service";
 import { isValidIsoDate } from "./validation";
 
 export type LeaveTypeRow = typeof hrLeaveType.$inferSelect;
@@ -188,8 +188,9 @@ export async function createLeaveRequest(input: {
   if (!isValidIsoDate(input.startsOn) || !isValidIsoDate(input.endsOn)) errors.badRequest("Leave dates must be real calendar dates in YYYY-MM-DD format.");
   const employee = await getEmployee(input.employeeId);
   if (employee.status !== "active") errors.conflict("Leave can only be recorded for an active employee.");
-  if (actor.roles.includes("ops") && employee.branchId !== actor.branchId) {
-    errors.forbidden("Hub Managers may only request leave for staff in their assigned hub.");
+  if (actor.roles.includes("ops") || actor.roles.includes("regional_manager")) {
+    const allowedBranches = await operationalBranchScope(actor);
+    if (!allowedBranches?.includes(employee.branchId)) errors.forbidden("This employee belongs to another operational branch.");
   }
   const [type] = await db.select().from(hrLeaveType).where(and(eq(hrLeaveType.id, input.leaveTypeId), eq(hrLeaveType.active, true)));
   if (!type) errors.notFound("Active leave type");
@@ -288,7 +289,10 @@ export async function cancelLeaveRequest(requestId: string, actor: Principal, no
   const isHr = actor.roles.some((role) => role === "hr" || role === "admin" || role === "gom");
   const isApplicant = request!.createdBy === actor.userId || employee?.identityUserId === actor.userId;
   if (!isHr && !isApplicant) errors.forbidden("Only HR or the employee who applied may cancel pending leave.");
-  if (actor.role === "ops" && employee?.branchId !== actor.branchId) errors.forbidden("Hub Managers may only cancel leave in their assigned hub.");
+  if (actor.role === "ops" || actor.roles.includes("regional_manager")) {
+    const allowedBranches = await operationalBranchScope(actor);
+    if (!allowedBranches?.includes(employee?.branchId ?? "")) errors.forbidden("This leave request belongs to another operational branch.");
+  }
   const [row] = await db.update(hrLeaveRequest).set({ status: "cancelled", decidedBy: actor.userId, decisionNote: note.trim(), decidedAt: new Date() }).where(and(eq(hrLeaveRequest.id, requestId), eq(hrLeaveRequest.status, "pending"))).returning();
   if (!row) errors.conflict("This leave request was already changed. Refresh and try again.");
   return row!;

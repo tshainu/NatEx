@@ -14,6 +14,7 @@ import { isGlobalScope, type Principal } from "../../shared/auth";
 import { insertWithFreshCode, mintDocumentCode } from "../../shared/codes";
 import { colomboToday } from "../../shared/time";
 import { prefixedId } from "../../shared/ulid";
+import { operationalBranchScope } from "../identity/service";
 
 /** Transaction type inferred from the configured libSQL Drizzle client. */
 export type FreightTransaction = DbTransaction;
@@ -354,11 +355,14 @@ export async function pageCounterBookings(
   scope: Principal,
   input: { branchId?: string; search?: string; startDate?: string; endDate?: string; page: number; pageSize: number },
 ) {
-  if (scope.role !== "ops" && !isGlobalScope(scope.role)) {
+  if (scope.role !== "ops" && !scope.roles.includes("regional_manager") && !isGlobalScope(scope.role)) {
     errors.forbidden("Only Operations/Admin may view Counter booking history.");
   }
   const filters: SQL[] = [];
-  if (!isGlobalScope(scope.role)) filters.push(eq(freightCharge.branchId, scope.branchId));
+  if (!isGlobalScope(scope.role)) {
+    const allowedBranches = scope.role === "ops" || scope.roles.includes("regional_manager") ? await operationalBranchScope(scope) : null;
+    if (allowedBranches) filters.push(inArray(freightCharge.branchId, allowedBranches));
+  }
   else if (input.branchId) filters.push(eq(freightCharge.branchId, input.branchId));
   if (input.startDate && input.endDate && input.startDate > input.endDate) {
     errors.badRequest("The end date must be on or after the start date.");

@@ -6,7 +6,7 @@ import type { Principal } from "../../shared/auth";
 import { errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { colomboToday } from "../../shared/time";
-import { getBranch, operationsBranchScope } from "../identity/service";
+import { getBranch, operationalBranchScope } from "../identity/service";
 
 export const MAX_ACCURACY_METERS = 50;
 export const MAX_SPEED_MPS = 33;
@@ -116,8 +116,8 @@ export async function ownDay(principal: Principal, workDate = colomboToday()) {
 
 export async function report(input: { from: string; to: string; riderId?: string; branchId?: string }, principal: Principal) {
   const rows = await db.select({ day: riderGpsDay, employee: hrEmployee }).from(riderGpsDay).innerJoin(hrEmployee, eq(hrEmployee.identityUserId, riderGpsDay.riderId)).where(and(gte(riderGpsDay.workDate, input.from), lte(riderGpsDay.workDate, input.to))).orderBy(desc(riderGpsDay.workDate), desc(riderGpsDay.clockInAt));
-  const branchIds = principal.role === "ops" && principal.branchId ? await operationsBranchScope(principal.branchId) : null;
-  const scoped = rows.filter(({ day, employee }) => (!input.riderId || day.riderId === input.riderId) && (!input.branchId || employee.branchId === input.branchId) && (canViewAll(principal) || principal.role === "ops" && branchIds?.includes(employee.branchId) || day.riderId === principal.userId));
+  const branchIds = (principal.role === "ops" || principal.roles.includes("regional_manager")) ? (await operationalBranchScope(principal)) ?? [] : null;
+  const scoped = rows.filter(({ day, employee }) => (!input.riderId || day.riderId === input.riderId) && (!input.branchId || employee.branchId === input.branchId) && (canViewAll(principal) || ((principal.role === "ops" || principal.roles.includes("regional_manager")) && branchIds?.includes(employee.branchId)) || day.riderId === principal.userId));
   const branchNameById = new Map(
     await Promise.all(
       [...new Set(scoped.map(({ employee }) => employee.branchId))].map(async (branchId) => [branchId, (await getBranch(branchId))?.name ?? branchId] as const),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Principal } from "../../shared/auth";
 import { errors } from "../../shared/errors";
 import { normaliseLkPhone } from "../../shared/sms";
+import { operationalBranchScope } from "../identity/service";
 import { getMerchant } from "../merchants/service";
 import { chargeableWeightGrams, chargeableWeightLimitMessage, DEFAULT_VOLUMETRIC_DIVISOR_CM3_PER_KG, MAX_ACCEPTED_WEIGHT_GRAMS } from "../merchants/pricing";
 import { SETTING_KEYS, settingValue } from "../settings/service";
@@ -139,7 +140,10 @@ export async function bulkCreateParcels(
   }
   const owner = await getMerchant(input.merchantId);
   if (!owner) errors.notFound(`Merchant ${input.merchantId}`);
-  if (actor.role === "ops" && owner!.branchId !== actor.branchId) {
+  const allowedBranches = actor.role === "ops" || actor.roles.includes("regional_manager")
+    ? await operationalBranchScope(actor)
+    : null;
+  if (allowedBranches && !allowedBranches.includes(owner!.branchId)) {
     errors.forbidden("This merchant belongs to another branch.", {
       merchantBranchId: owner!.branchId,
     });

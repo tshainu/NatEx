@@ -21,7 +21,7 @@ import {
 } from "../modules/parcels/state-machine";
 import { errors } from "../shared/errors";
 import { isGlobalScope } from "../shared/auth";
-import { getBranch, listBranches, operationsBranchScope } from "../modules/identity/service";
+import { getBranch, listBranches, operationalBranchScope } from "../modules/identity/service";
 import * as transportService from "../modules/transport/service";
 
 const statusEnum = z.enum(PARCEL_STATUSES as unknown as [string, ...string[]]);
@@ -90,7 +90,7 @@ export const statusAging = opsProc
     const isAdmin = isGlobalScope(context.principal.role);
     const authorizedBranchIds = isAdmin
       ? null
-      : await operationsBranchScope(context.principal.branchId);
+      : (await operationalBranchScope(context.principal)) ?? [];
     if (
       input.branchId &&
       authorizedBranchIds !== null &&

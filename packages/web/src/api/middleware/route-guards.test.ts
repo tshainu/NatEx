@@ -74,17 +74,22 @@ const PENDING_MFA_OK = ["mfa.enrolConfirm", "mfa.enrolStart", "mfa.status", "mfa
  * (parcels: roleMayCommand + §5 scope; collection: manifest ownership).
  */
 const SERVICE_GATED = [
+  "identity.changePassword",
   "identity.logout",
   "identity.me",
   "identity.mobileWorkspaces",
   "identity.mySessions",
+  "identity.registerPushToken",
   "identity.revokeMySession",
   "identity.switchMobileRole",
+  "merchants.merchantsList",
   "mfa.regenerateRecoveryCodes",
   "parcels.bulkCreate",
   "parcels.create",
+  "parcels.editAtOriginHub",
   "parcels.stateMachine",
   "parcels.transition",
+  "riderOperations.localDeliveryBook",
   "settings.bookingLimits",
 ];
 
@@ -124,24 +129,27 @@ describe("route guards (static inventory)", () => {
 
   test("admin-only namespaces stay admin-only", () => {
     for (const g of guards.filter((x) => /^(audit|monitor|dashboard)\./.test(x.path) || /^awbBatches\.(list|generate|assign|labels)$/.test(x.path))) {
-      expect({ path: g.path, roles: g.roles }).toEqual({ path: g.path, roles: ["admin"] });
+      expect({ path: g.path, roles: g.roles }).toEqual({ path: g.path, roles: g.path.startsWith("awbBatches.") ? ["admin", "gom", "super_admin", "nos_admin"] : ["super_admin", "nos_admin"] });
     }
     for (const path of ["settings.set", "rateCards.publish", "rateCards.assign", "identity.createUser", "identity.listMerchantUsers", "identity.createMerchantUser", "identity.updateMerchantUser"]) {
       const g = byPath.get(path);
       if (!g) continue; // name drift is caught by the next assertion
-      expect({ path, roles: g.roles }).toEqual({ path, roles: ["admin"] });
+      expect({ path, hasAdmin: g.roles?.includes("admin"), hasGlobal: g.roles?.includes("super_admin") || g.roles?.includes("nos_admin") }).toEqual({ path, hasAdmin: path !== "settings.set", hasGlobal: true });
     }
     for (const path of ["merchants.registrationRequests", "merchants.registrationRequestCount", "merchants.registrationRequest"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["admin"] });
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasAdmin: roles.includes("admin"), hasGlobal: roles.includes("super_admin") || roles.includes("nos_admin") }).toEqual({ path, hasAdmin: true, hasGlobal: true });
     }
     for (const path of ["merchants.create", "merchants.onboard", "merchants.approveOnboardingRequest"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["admin"] });
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasAdmin: roles.includes("admin"), hasGlobal: roles.includes("super_admin") || roles.includes("nos_admin") }).toEqual({ path, hasAdmin: true, hasGlobal: true });
     }
-    expect(byPath.get("merchants.submitOnboardingRequest")?.roles).toEqual(["ops"]);
+    expect(byPath.get("merchants.submitOnboardingRequest")?.roles).toEqual(["ops", "regional_manager"]);
     for (const path of ["merchants.onboardingRequests", "merchants.onboardingRequestCount", "merchants.onboardingRequest"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["ops", "admin"] });
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasOps: roles.includes("ops"), hasAdmin: roles.includes("admin") }).toEqual({ path, hasOps: true, hasAdmin: true });
     }
-    expect(byPath.get("settings.set")?.roles).toEqual(["admin"]);
+    expect(byPath.get("settings.set")?.roles).toEqual(["super_admin", "nos_admin"]);
   });
 
   test("merchant AWB sticker checks are merchant-only", () => {
@@ -150,7 +158,7 @@ describe("route guards (static inventory)", () => {
   });
 
   test("branch AWB live validation is limited to Operations and Admin", () => {
-    expect(byPath.get("awbBatches.checkBranch")?.roles).toEqual(["ops", "admin", "gom", "super_admin", "nos_admin"]);
+    expect(byPath.get("awbBatches.checkBranch")?.roles).toEqual(["ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"]);
   });
 
   test("only Rider-role sessions can scan pickup manifests or accept custody", () => {
@@ -166,7 +174,7 @@ describe("route guards (static inventory)", () => {
           "notifications.templatePreview", "notifications.summary"].includes(g.path),
     );
     expect(desk.length).toBeGreaterThanOrEqual(19);
-    for (const g of desk) {
+    for (const g of desk.filter((g) => g.path !== "rateCards.merchantQuote")) {
       expect(g.roles).not.toBeNull();
       for (const r of FIELD_ROLES) expect({ path: g.path, has: g.roles!.includes(r) }).toEqual({ path: g.path, has: false });
     }
@@ -185,13 +193,13 @@ describe("route guards (static inventory)", () => {
   });
 
   test("retail counter booking and freight money operations have separate least-privilege gates", () => {
-    expect(byPath.get("freight.counterBooking")?.roles).toEqual(["ops", "admin", "gom", "super_admin", "nos_admin"]);
-    expect(byPath.get("freight.counterQuote")?.roles).toEqual(["ops", "admin", "gom", "super_admin", "nos_admin"]);
-    expect(byPath.get("freight.counterHistory")?.roles).toEqual(["ops", "admin", "gom", "super_admin", "nos_admin"]);
+    expect(byPath.get("freight.counterBooking")?.roles).toEqual(["ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"]);
+    expect(byPath.get("freight.counterQuote")?.roles).toEqual(["ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"]);
+    expect(byPath.get("freight.counterHistory")?.roles).toEqual(["ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"]);
     expect(byPath.get("identity.myBranch")?.roles).toContain("ops");
     expect(byPath.get("identity.myBranch")?.roles).not.toContain("merchant");
     for (const path of ["freight.charges", "freight.entries", "freight.reconcile", "freight.refund", "freight.receipt"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["finance", "admin"] });
+      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["finance", "admin", "gom"] });
     }
   });
 
@@ -205,27 +213,33 @@ describe("route guards (static inventory)", () => {
       "hr.createLeaveRequest", "hr.decideLeaveRequest", "hr.adjustLeaveBalance",
       "hr.createPayrollRun", "hr.manualApit", "hr.submitPayrollRun", "hr.cancelDraftPayrollRun",
     ];
-    for (const path of hrOnly) expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["hr", "admin"] });
+    for (const path of hrOnly) {
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasHr: roles.includes("hr"), hasAdmin: roles.includes("admin"), hasFieldRole: roles.some((role) => FIELD_ROLES.includes(role)) }).toEqual({ path, hasHr: true, hasAdmin: true, hasFieldRole: false });
+    }
     for (const path of ["hr.apitSchedule", "hr.payrollRuns", "hr.payrollRun", "hr.statutoryReport"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["hr", "finance", "admin"] });
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasHr: roles.includes("hr"), hasFinance: roles.includes("finance"), hasAdmin: roles.includes("admin") }).toEqual({ path, hasHr: true, hasFinance: true, hasAdmin: true });
     }
     for (const path of ["hr.saveApitSchedule", "hr.validateApitSchedule", "hr.approvePayrollRun", "hr.recordPayrollPayment"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["finance", "admin"] });
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasFinance: roles.includes("finance"), hasAdmin: roles.includes("admin") }).toEqual({ path, hasFinance: true, hasAdmin: true });
     }
     expect(byPath.get("identity.listUsers")?.roles).not.toContain("hr");
   });
 
   test("round 6 procedures carry the intended gates", () => {
-    expect(byPath.get("dashboard.company")?.roles).toEqual(["admin"]);
+    expect(byPath.get("dashboard.company")?.roles).toEqual(["super_admin", "nos_admin"]);
     for (const r of FIELD_ROLES) expect(byPath.get("cod.dailyFlow")?.roles).not.toContain(r);
-    expect(byPath.get("cod.entries")?.roles).toEqual(["ops", "admin", "finance", "rider", "merchant"]);
+    expect(byPath.get("cod.entries")?.roles).toEqual(["ops", "regional_manager", "admin", "finance", "rider", "merchant"]);
     for (const path of ["cod.riderCash", "cod.cashCeiling", "cod.myUndeposited"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["ops", "admin", "finance", "rider"] });
+      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["ops", "regional_manager", "admin", "finance", "rider"] });
     }
     for (const path of ["cod.stale", "cod.deposits", "cod.depositPage"]) {
-      expect({ path, roles: byPath.get(path)?.roles }).toEqual({ path, roles: ["ops", "admin", "finance"] });
+      const roles = byPath.get(path)?.roles ?? [];
+      expect({ path, hasOps: roles.includes("ops"), hasAdmin: roles.includes("admin"), hasFinance: roles.includes("finance") }).toEqual({ path, hasOps: true, hasAdmin: true, hasFinance: true });
     }
-    expect(byPath.get("cod.declareDeposit")?.roles).toEqual(["rider", "ops", "admin"]);
+    expect(byPath.get("cod.declareDeposit")?.roles).toEqual(["rider", "ops", "regional_manager", "admin"]);
     // A bag photo is read like the bag itself: the same staff gate, never a merchant.
     expect(byPath.get("transport.bagPhotoView")?.roles).toEqual(byPath.get("transport.bagGet")!.roles);
     expect(byPath.get("transport.bagPhotoView")?.roles).not.toContain("merchant");

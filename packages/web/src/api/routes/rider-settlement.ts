@@ -4,8 +4,8 @@ import { requireRole } from "../middleware/auth";
 import { errors } from "../shared/errors";
 import * as service from "../modules/cod/rider-settlement";
 
-const settlementReadProc = authedProc.use(requireRole("rider", "ops", "admin", "nos_admin", "gom", "super_admin"));
-const settlementManagerProc = authedProc.use(requireRole("ops", "admin", "nos_admin", "gom"));
+const settlementReadProc = authedProc.use(requireRole("rider", "ops", "regional_manager", "admin", "nos_admin", "gom", "super_admin"));
+const settlementManagerProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "nos_admin", "gom"));
 const paymentMethod = z.enum(["bank_deposited", "hub_settle", "others"]);
 
 export const runsheets = settlementReadProc.input(z.object({

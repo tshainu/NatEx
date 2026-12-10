@@ -36,7 +36,7 @@ const registrationPhone = z
   .transform(normalizeRegistrationPhone)
   .pipe(z.string().regex(/^\+947\d{8}$/));
 
-const operationsProc = authedProc.use(requireRole("ops"));
+const operationsProc = authedProc.use(requireRole("ops", "regional_manager"));
 const riderProc = authedProc.use(requireRole("rider"));
 
 export const registrationInputSchema = z.object({

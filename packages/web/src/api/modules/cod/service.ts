@@ -29,6 +29,7 @@ import { prefixedId } from "../../shared/ulid";
 import { insertWithFreshCode, mintDocumentCode } from "../../shared/codes";
 import { writeAudit } from "../../shared/audit";
 import type { Principal } from "../../shared/auth";
+import { operationalBranchScope } from "../identity/service";
 import {
   ACCOUNTS,
   balances,
@@ -350,14 +351,18 @@ export async function declareDeposit(input: {
   note?: string | null;
   actor: Principal;
 }): Promise<CodDepositRow> {
-  if (!["rider", "ops", "admin"].includes(input.actor.role)) {
+  if (!["rider", "ops", "regional_manager", "admin"].includes(input.actor.role)) {
     errors.forbidden("This role may not declare a deposit.");
   }
   if (input.actor.role === "rider" && input.riderId !== input.actor.userId) {
     errors.forbidden("A rider can only declare their own deposit.");
   }
-  if ((input.actor.role === "rider" || input.actor.role === "ops") && input.branchId !== input.actor.branchId) {
+  if (input.actor.role === "rider" && input.branchId !== input.actor.branchId) {
     errors.forbidden("A rider or operations user can only declare a deposit at their assigned branch.");
+  }
+  if (input.actor.role === "ops" || input.actor.roles.includes("regional_manager")) {
+    const allowedBranches = await operationalBranchScope(input.actor);
+    if (!allowedBranches?.includes(input.branchId)) errors.forbidden("This deposit belongs to another operational branch.");
   }
   if (!input.entryIds.length) {
     fail(

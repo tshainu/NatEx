@@ -8,7 +8,7 @@ import { errors } from "../shared/errors";
 import { normaliseLkPhone } from "../shared/sms";
 import { requireRole } from "../middleware/auth";
 
-const reportProc = authedProc.use(requireRole("ops", "admin", "hr", "finance", "gom", "rider", "transport"));
+const reportProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "hr", "finance", "gom", "rider", "transport"));
 
 /**
  * merchants routes, onboarding half (§10 M5 "merchant onboarding").
