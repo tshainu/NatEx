@@ -254,7 +254,9 @@ export const listOfficialStaffOptions = deskProc.handler(() =>
 );
 
 export const listRiders = staffProc.handler(({ context }) =>
-  identityService.listRiders(context.principal.branchId),
+  isGlobalScope(context.principal.role)
+    ? identityService.listAllRiders()
+    : identityService.listRiders(context.principal.branchId),
 );
 
 /** Active riders available to assign to a merchant; ops cannot cross branches. */

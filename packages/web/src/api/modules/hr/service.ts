@@ -9,7 +9,7 @@ import {
   hrSalaryPackageItem,
   hrTimesheet,
 } from "../../database/schema/hr";
-import type { Principal } from "../../shared/auth";
+import { isGlobalScope, type Principal } from "../../shared/auth";
 import { writeAudit } from "../../shared/audit";
 import { errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
@@ -100,6 +100,13 @@ export async function listEmployees(input: { q?: string; status?: string; limit?
 
 /** Hub Manager employee picker: active employees in the caller's hub scope only. */
 export async function listEmployeesForPrincipal(principal: Principal) {
+  if (isGlobalScope(principal.role)) {
+    return db
+      .select()
+      .from(hrEmployee)
+      .where(eq(hrEmployee.status, "active"))
+      .orderBy(asc(hrEmployee.employeeCode));
+  }
   const branchIds = await identity.operationsBranchScope(principal.branchId);
   return db
     .select()

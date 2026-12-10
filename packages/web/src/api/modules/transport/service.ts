@@ -1781,7 +1781,7 @@ export async function rollbackBagReceipt(
   actor: Principal,
   requestId: string,
 ): Promise<RollbackBagReceiptResult> {
-  if (actor.role !== "admin") errors.forbidden("Only an admin may reverse a bag receipt.");
+  if (!isGlobalScope(actor.role)) errors.forbidden("Only an admin may reverse a bag receipt.");
   const reason = input.reason.trim();
   if (reason.length < 12 || reason.length > 800) {
     errors.badRequest("Provide a rollback reason between 12 and 800 characters.");
@@ -2321,7 +2321,7 @@ export async function movementReport(input: MovementReportInput, scope: Principa
   if (input.from > input.to) {
     errors.badRequest("The movement report start date must be on or before the end date.");
   }
-  const authorizedBranchIds = scope.role === "admin"
+  const authorizedBranchIds = isGlobalScope(scope.role)
     ? null
     : await identity.operationsBranchScope(scope.branchId);
   for (const locationId of [input.branchId, input.hubId]) {

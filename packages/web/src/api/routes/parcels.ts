@@ -87,7 +87,7 @@ export const statusAging = opsProc
     }),
   )
   .handler(async ({ input, context }) => {
-    const isAdmin = context.principal.role === "admin";
+    const isAdmin = isGlobalScope(context.principal.role);
     const authorizedBranchIds = isAdmin
       ? null
       : await operationsBranchScope(context.principal.branchId);

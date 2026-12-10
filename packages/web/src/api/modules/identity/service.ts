@@ -849,6 +849,20 @@ export async function listRiders(branchId: string) {
     .orderBy(user.name);
 }
 
+/** Active riders across the company; used only by global-scope staff workflows. */
+export async function listAllRiders() {
+  return db
+    .select({ id: user.id, name: user.name, phone: user.phone, deviceId: user.deviceId, pushToken: user.pushToken })
+    .from(user)
+    .where(
+      and(
+        eq(user.status, "active"),
+        or(eq(user.role, "rider"), like(user.roles, '%"rider"%')),
+      ),
+    )
+    .orderBy(user.name);
+}
+
 export async function registerPushToken(userId: string, token: string | null): Promise<{ registered: boolean }> {
   const [account] = await db.select({ id: user.id, role: user.role, roles: user.roles }).from(user).where(eq(user.id, userId)).limit(1);
   if (!account) errors.notFound("User");

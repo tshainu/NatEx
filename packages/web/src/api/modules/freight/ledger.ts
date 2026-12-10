@@ -354,11 +354,11 @@ export async function pageCounterBookings(
   scope: Principal,
   input: { branchId?: string; search?: string; startDate?: string; endDate?: string; page: number; pageSize: number },
 ) {
-  if (scope.role !== "ops" && scope.role !== "admin") {
+  if (scope.role !== "ops" && !isGlobalScope(scope.role)) {
     errors.forbidden("Only Operations/Admin may view Counter booking history.");
   }
   const filters: SQL[] = [];
-  if (scope.role !== "admin") filters.push(eq(freightCharge.branchId, scope.branchId));
+  if (!isGlobalScope(scope.role)) filters.push(eq(freightCharge.branchId, scope.branchId));
   else if (input.branchId) filters.push(eq(freightCharge.branchId, input.branchId));
   if (input.startDate && input.endDate && input.startDate > input.endDate) {
     errors.badRequest("The end date must be on or after the start date.");
