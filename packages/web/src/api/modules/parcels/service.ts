@@ -33,7 +33,7 @@ import {
   milestoneFor,
   requiresPod,
   requiresSealedBag,
-  roleMayCommand,
+  rolesMayCommand,
   PARCEL_STATUSES,
   TRANSITION_ROLES,
   TERMINAL_STATUSES as TERMINAL_LIST,
@@ -246,11 +246,11 @@ export interface ParcelDetail {
 export function isGenericallyCommandable(
   from: ParcelStatus,
   to: ParcelStatus,
-  role: Principal["role"],
+  roles: Principal["roles"],
 ): boolean {
   return (
     isEnabled(to) &&
-    roleMayCommand(role, to) &&
+    rolesMayCommand(roles, to) &&
     !requiresPod(to) &&
     !requiresSealedBag(from, to)
   );
@@ -265,11 +265,13 @@ export async function getParcelDetail(
   if (!row) errors.notFound("Parcel");
   await assertReadable(row!, scope);
   const operationsBranches = isOperationsRole(scope)
-    ? (await identityService.operationalBranchScope(scope)) ?? []
-    : [];
-  const inOperationsScope = isOperationsRole(scope) && operationsBranches.includes(row!.branchId);
+    ? await identityService.operationalBranchScope(scope)
+    : null;
+  const inOperationsScope = isOperationsRole(scope) && (
+    operationsBranches === null || operationsBranches.includes(row!.branchId)
+  );
   const isUltimateAdmin = hasUltimateAdminRole(scope);
-  const readOnlyReason = isOperationsRole(scope) && !inOperationsScope
+  const readOnlyReason = isOperationsRole(scope) && operationsBranches !== null && !inOperationsScope
     ? "This parcel has left your branch. You can track its status and custody history, but the hub currently responsible for it must make operational updates."
     : null;
 
@@ -296,7 +298,7 @@ export async function getParcelDetail(
     legalNext: next,
     commandable: readOnlyReason
       ? []
-      : next.filter((to) => isGenericallyCommandable(row!.status as ParcelStatus, to, scope.role)),
+      : next.filter((to) => isGenericallyCommandable(row!.status as ParcelStatus, to, scope.roles)),
     readOnlyReason,
     canEditAtOriginHub:
       (inOperationsScope || isUltimateAdmin) && row!.status === "AtOriginHub",
@@ -1104,7 +1106,7 @@ export async function createParcel(
   }
   const includesDeliveryCharge = input.codIncludesDeliveryCharge === true;
   const initialStatus = input.initialStatus ?? "Booked";
-  if (!roleMayCommand(actor.role, initialStatus)) {
+  if (!rolesMayCommand(actor.roles, initialStatus)) {
     errors.forbidden(`Role ${actor.role} may not create parcels at ${initialStatus}.`);
   }
   // §5: a merchant principal books for itself only. Refused, never re-scoped —
@@ -1318,7 +1320,7 @@ export async function createParcel(
       .orderBy(asc(parcelEvent.ts)),
     legalNext: legalNext(initialStatus),
     commandable: legalNext(initialStatus).filter((to) =>
-      isGenericallyCommandable(initialStatus, to, actor.role),
+      isGenericallyCommandable(initialStatus, to, actor.roles),
     ),
     readOnlyReason: null,
   };
@@ -1591,7 +1593,7 @@ export async function createRetailCounterBooking(
     timeline,
     legalNext: legalNext(parcelRow!.status as ParcelStatus),
     commandable: legalNext(parcelRow!.status as ParcelStatus).filter((to) =>
-      isGenericallyCommandable(parcelRow!.status as ParcelStatus, to, actor.role),
+      isGenericallyCommandable(parcelRow!.status as ParcelStatus, to, actor.roles),
     ),
     readOnlyReason: null,
     freightCharge: charge!,
@@ -1694,7 +1696,7 @@ export async function transitionParcel(
     from === "DeliveryAttempted" &&
     to === "OutForDelivery" &&
     Boolean(guards.riderRetryCaseId);
-  if (!roleMayCommand(actor.role, to) && !authorizedRiderRetry) {
+  if (!rolesMayCommand(actor.roles, to) && !authorizedRiderRetry) {
     errors.forbidden(`Role ${actor.role} may not move a parcel to ${to}.`, {
       awb: row!.awb,
       requiredRoles: [...TRANSITION_ROLES[to]],

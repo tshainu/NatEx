@@ -26,7 +26,7 @@ export function HrNavigation() {
   const [location] = useLocation();
   const session = useAuth().session;
   const roles = session?.user.roles?.length ? session.user.roles : session ? [session.user.role] : [];
-  const canManageHr = roles.includes("hr") || roles.includes("admin");
+  const canManageHr = roles.includes("hr");
   const canSeePayroll = canManageHr || roles.includes("finance");
   return <nav aria-label="HR and Payroll sections" className="-mx-1 overflow-x-auto pb-1"><div className="flex min-w-max flex-col">{canManageHr ? <SectionRow title="HR & Payroll" sections={HR_SECTIONS} location={location} /> : canSeePayroll ? <SectionRow title="HR & Payroll" sections={HR_SECTIONS.filter((section) => ["/hr/payroll", "/hr/payslips"].includes(section.href))} location={location} /> : null}</div></nav>;
 }

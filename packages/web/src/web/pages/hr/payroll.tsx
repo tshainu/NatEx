@@ -23,8 +23,8 @@ export default function HrPayroll() {
   const queryClient = useQueryClient();
   const session = useAuth().session!;
   const roles = session.user.roles?.length ? session.user.roles : [session.user.role];
-  const canDraft = roles.includes("hr") || roles.includes("admin");
-  const canApprove = roles.includes("finance") || roles.includes("admin");
+  const canDraft = roles.includes("hr");
+  const canApprove = roles.includes("finance");
   const defaultMonth = currentMonthRange().from.slice(0, 7);
   const [month, setMonth] = React.useState(defaultMonth);
   const [cutoffDate, setCutoffDate] = React.useState(new Date().toISOString().slice(0, 10));

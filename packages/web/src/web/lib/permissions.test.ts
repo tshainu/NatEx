@@ -37,9 +37,9 @@ describe("department navigation", () => {
       "Operations",
       "Transport",
       "Administration",
-      "HR & Payroll",
       "Finance",
       "Reports",
+      "HR & Payroll",
     ]);
     expect(paths(["hr", "admin"])).toContain("/admin/users");
     expect(paths(["hr", "admin"])).toContain("/hr/payroll");
@@ -54,6 +54,18 @@ describe("department navigation", () => {
   test("ultimate admins can open the operations parcel page", () => {
     expect(mayVisit("super_admin", "/ops/parcels")).toBe(true);
     expect(mayVisit("nos_admin", "/ops/parcels")).toBe(true);
+  });
+
+  test("GOM sees the inbound, transfer, and runsheet operation screens", () => {
+    const gomPaths = paths(["gom"]);
+    expect(gomPaths).toEqual(expect.arrayContaining([
+      "/ops/inbound",
+      "/ops/transfer",
+      "/ops/runsheets",
+    ]));
+    expect(mayVisit("gom", "/ops/inbound")).toBe(true);
+    expect(mayVisit("gom", "/ops/transfer")).toBe(true);
+    expect(mayVisit("gom", "/ops/runsheets")).toBe(true);
   });
 
   test("hub managers see delivery summary but not sync conflicts or SMS templates", () => {

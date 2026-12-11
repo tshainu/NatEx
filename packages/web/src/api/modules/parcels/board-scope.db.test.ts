@@ -17,6 +17,8 @@ await setup.execute(`CREATE TABLE parcels_parcel (
   id TEXT PRIMARY KEY, awb TEXT NOT NULL UNIQUE, merchant_id TEXT, branch_id TEXT NOT NULL, origin_branch_id TEXT,
   status TEXT NOT NULL, weight_grams INTEGER NOT NULL, length_cm INTEGER, width_cm INTEGER, height_cm INTEGER,
   description TEXT, declared_value_cents INTEGER DEFAULT 0, cod_amount_cents INTEGER NOT NULL DEFAULT 0,
+  additional_amount_cents INTEGER NOT NULL DEFAULT 0, additional_amount_reason TEXT,
+  cod_includes_delivery_charge INTEGER NOT NULL DEFAULT 0, delivery_charge_included_cents INTEGER,
   cod_locked_at INTEGER, origin_address TEXT NOT NULL, origin_lat_e6 INTEGER, origin_lng_e6 INTEGER,
   consignee_name TEXT NOT NULL, consignee_phone TEXT NOT NULL, dest_address TEXT NOT NULL,
   dest_lat_e6 INTEGER, dest_lng_e6 INTEGER, dest_zone_id TEXT,
@@ -91,6 +93,13 @@ const admin: Scope = {
   branchId: "",
 };
 const missingBranch: Scope = { ...ops, branchId: "" };
+const gom: Scope = {
+  ...ops,
+  userId: "scope_test_gom",
+  name: "Scope test GOM",
+  role: "gom",
+  roles: ["gom", "ops", "transport"],
+};
 
 const now = new Date();
 const nowSeconds = Math.floor(now.getTime() / 1000);
@@ -292,6 +301,13 @@ describe("Operations live-board allocation scope (scratch SQLite)", () => {
     expect(detail.parcel.branchId).toBe(branchB);
     expect(detail.commandable).toEqual([]);
     expect(detail.readOnlyReason).toContain("has left your branch");
+  });
+
+  test("a global GOM with secondary operations roles keeps mutation controls", async () => {
+    const detail = await parcels.getParcelDetail("NXSCOPETESTA004", gom);
+    expect(detail.parcel.status).toBe("Booked");
+    expect(detail.commandable).toContain("PickedUp");
+    expect(detail.readOnlyReason).toBeNull();
   });
 
   test("parcel list filters inclusive Colombo booking dates and supports 500 rows", async () => {

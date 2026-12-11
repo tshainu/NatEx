@@ -21,7 +21,8 @@ type RehireDecision = "eligible" | "not_eligible" | "eligible_with_approval" | "
 export default function HrTerminations() {
   const queryClient = useQueryClient();
   const session = useAuth().session;
-  const canDecide = Boolean(session?.user.roles?.includes("admin") || session?.user.role === "admin");
+  const roles = session?.user.roles?.length ? session.user.roles : session ? [session.user.role] : [];
+  const canDecide = roles.includes("hr");
   const [employeeId, setEmployeeId] = React.useState("");
   const [terminationType, setTerminationType] = React.useState<typeof TYPES[number]>("resignation");
   const [noticeGivenOn, setNoticeGivenOn] = React.useState("");

@@ -272,7 +272,6 @@ export function navFor(role: Role): { title: string; items: NavItem[] }[] {
       { title: "Operations", items: OPS.nav },
       { title: "Transport", items: TRANSPORT_NAV },
       { title: "Administration", items: ADMIN.nav },
-      { title: "HR & Payroll", items: HR.nav },
       { title: "Finance", items: FINANCE.nav },
       { title: "Reports", items: REPORTS_NAV },
     ];
@@ -339,7 +338,6 @@ export function mayVisit(role: Role, path: string): boolean {
   if (path.startsWith("/hr")) {
     return (
       role === "hr" ||
-      role === "admin" ||
       (role === "finance" && (path.startsWith("/hr/payroll") || path.startsWith("/hr/payslips")))
     );
   }

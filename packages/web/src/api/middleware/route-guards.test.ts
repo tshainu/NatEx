@@ -203,7 +203,7 @@ describe("route guards (static inventory)", () => {
     }
   });
 
-  test("HR records and drafts are HR/Admin-only; Finance/Admin review and approve payroll", () => {
+  test("HR records and drafts require HR; Finance reviews and approves payroll", () => {
     const hrOnly = [
       "hr.branchOptions", "hr.staffOptions", "hr.employees", "hr.createEmployee", "hr.updateEmployee", "hr.updateEmployeeWithSalary",
       "hr.employeeDocuments", "hr.employeeDocumentUpload", "hr.attachEmployeeDocument", "hr.employeeDocumentView",
@@ -215,11 +215,11 @@ describe("route guards (static inventory)", () => {
     ];
     for (const path of hrOnly) {
       const roles = byPath.get(path)?.roles ?? [];
-      expect({ path, hasHr: roles.includes("hr"), hasAdmin: roles.includes("admin"), hasFieldRole: roles.some((role) => FIELD_ROLES.includes(role)) }).toEqual({ path, hasHr: true, hasAdmin: true, hasFieldRole: false });
+      expect({ path, hasHr: roles.includes("hr"), hasAdmin: roles.includes("admin"), hasFieldRole: roles.some((role) => FIELD_ROLES.includes(role)) }).toEqual({ path, hasHr: true, hasAdmin: false, hasFieldRole: false });
     }
     for (const path of ["hr.apitSchedule", "hr.payrollRuns", "hr.payrollRun", "hr.statutoryReport"]) {
       const roles = byPath.get(path)?.roles ?? [];
-      expect({ path, hasHr: roles.includes("hr"), hasFinance: roles.includes("finance"), hasAdmin: roles.includes("admin") }).toEqual({ path, hasHr: true, hasFinance: true, hasAdmin: true });
+      expect({ path, hasHr: roles.includes("hr"), hasFinance: roles.includes("finance"), hasAdmin: roles.includes("admin") }).toEqual({ path, hasHr: true, hasFinance: true, hasAdmin: false });
     }
     for (const path of ["hr.saveApitSchedule", "hr.validateApitSchedule", "hr.approvePayrollRun", "hr.recordPayrollPayment"]) {
       const roles = byPath.get(path)?.roles ?? [];
@@ -249,5 +249,14 @@ describe("route guards (static inventory)", () => {
       for (const r of ["rider", "merchant"] as Role[]) expect({ path, has: g!.roles!.includes(r) }).toEqual({ path, has: false });
     }
     expect(byPath.get("parcels.trends")?.auth).toBe("auth");
+  });
+
+  test("GOM can use inbound bags, package transfer, and runsheet creation", () => {
+    for (const path of ["transport.inbound", "transport.transferPackage", "delivery.runsheetCreate"]) {
+      expect({ path, hasGom: byPath.get(path)?.roles?.includes("gom") }).toEqual({
+        path,
+        hasGom: true,
+      });
+    }
   });
 });

@@ -999,3 +999,10 @@ export async function sessionCounts() {
   // Returned as an array, not a Map — this crosses the RPC boundary as JSON.
   return rows.map((r) => ({ userId: r.userId, activeSessions: Number(r.count) }));
 }
+export async function removeRegion(id: string) {
+  const existing = (await listRegions()).find((item) => item.id === id);
+  if (!existing) errors.notFound("Region");
+  if (existing!.status !== "active") errors.conflict("This region is already inactive.");
+  const [updated] = await db.update(region).set({ status: "inactive" }).where(eq(region.id, id)).returning();
+  return (await listRegions()).find((row) => row.id === updated!.id)!;
+}

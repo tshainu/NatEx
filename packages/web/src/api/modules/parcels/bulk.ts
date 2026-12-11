@@ -8,7 +8,7 @@ import { chargeableWeightGrams, chargeableWeightLimitMessage, DEFAULT_VOLUMETRIC
 import { SETTING_KEYS, settingValue } from "../settings/service";
 import { checkMerchantAwb } from "./awb-batches";
 import { createParcel } from "./service";
-import { roleMayCommand } from "./state-machine";
+import { rolesMayCommand } from "./state-machine";
 
 /**
  * Bulk CSV booking (§10 M3: "Merchant portal: … booking, bulk upload").
@@ -129,7 +129,7 @@ export async function bulkCreateParcels(
       limit: BULK_ROW_LIMIT,
     });
   }
-  if (!roleMayCommand(actor.role, "Booked")) {
+  if (!rolesMayCommand(actor.roles, "Booked")) {
     errors.forbidden(`Role ${actor.role} may not book parcels.`);
   }
   // §5: refused, never silently re-scoped to the caller's own merchant.

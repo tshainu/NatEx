@@ -39,11 +39,11 @@ export const mfaProc = publicProc.use(withAuthAllowingPendingMfa);
 
 export const riderProc = authedProc.use(requireRole("rider"));
 export const opsProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"));
-export const attendanceEntryProc = authedProc.use(requireRole("hr", "ops", "admin", "gom", "super_admin", "nos_admin"));
+export const attendanceEntryProc = authedProc.use(requireRole("hr", "ops", "gom", "super_admin", "nos_admin"));
 export const financeProc = authedProc.use(requireRole("finance", "admin", "gom"));
-export const hrProc = authedProc.use(requireRole("hr", "admin", "gom"));
-export const hrReadProc = authedProc.use(requireRole("hr", "ops", "admin", "gom", "regional_manager"));
-export const payrollReadProc = authedProc.use(requireRole("hr", "finance", "admin", "gom"));
+export const hrProc = authedProc.use(requireRole("hr", "gom"));
+export const hrReadProc = authedProc.use(requireRole("hr", "ops", "gom", "regional_manager"));
+export const payrollReadProc = authedProc.use(requireRole("hr", "finance", "gom"));
 export const performanceReadProc = authedProc.use(requireRole("ops", "hr", "finance", "admin", "gom", "super_admin", "nos_admin", "regional_manager"));
 /** Read-only operational reports for Regional Managers; never grants parcel-processing writes. */
 export const regionalReadProc = authedProc.use(requireRole("ops", "admin", "finance", "gom", "super_admin", "nos_admin", "regional_manager"));

@@ -242,6 +242,11 @@ export function roleMayCommand(role: Role, to: ParcelStatus): boolean {
   return (TRANSITION_ROLES[to] ?? []).includes(effectiveRole);
 }
 
+/** A multi-role session may use any transition granted to one of its roles. */
+export function rolesMayCommand(roles: readonly Role[], to: ParcelStatus): boolean {
+  return roles.some((role) => roleMayCommand(role, to));
+}
+
 /** Is this transition exposed by the API in the current milestone? */
 export function isEnabled(to: ParcelStatus): boolean {
   return ENABLED_STATUSES.includes(to);

@@ -241,6 +241,15 @@ export const updateRegion = adminProc
     action: "identity.region_updated",
   }, () => identityService.updateRegion(input)));
 
+export const removeRegion = adminProc
+  .input(z.object({ id: z.string().min(1) }))
+  .handler(({ input, context }) => mutate(context, input, {
+    route: "identity.removeRegion",
+    entity: "identity_region",
+    entityId: () => input.id,
+    action: "identity.region_deactivated",
+  }, () => identityService.removeRegion(input.id)));
+
 /** Current staff member's branch only; used for branch-scoped Counter defaults. */
 export const myBranch = staffProc.handler(({ context }) => identityService.getBranch(context.principal.branchId));
 
@@ -390,6 +399,7 @@ export const identity = {
   listRegions,
   createRegion,
   updateRegion,
+  removeRegion,
   myBranch,
   listUsers,
   listOfficialStaffOptions,

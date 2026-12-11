@@ -11,7 +11,7 @@ import { ExportableTable } from "@/components/natex/exportable-table";
 export default function OpsPerformance() {
   const queryClient = useQueryClient();
   const { session } = useAuth();
-  const hrCanAct = (session?.user.roles ?? [session?.user.role]).some((role) => role === "hr" || role === "admin");
+  const hrCanAct = (session?.user.roles ?? [session?.user.role]).some((role) => role === "hr");
   const today = todayInColombo();
   const [fromDate, setFromDate] = React.useState(today);
   const [toDate, setToDate] = React.useState(today);
