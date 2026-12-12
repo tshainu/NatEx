@@ -60,6 +60,10 @@ function RiderDrawer({ visible, onClose, userName, branch, role, signOut, isHubM
     onClose();
     if (href.startsWith("/(transport)") && role !== "transport") await switchRole("transport");
     else if (href.startsWith("/(rider)") && role !== "rider") await switchRole("rider");
+    if (href === "/(transport)/book") {
+      router.replace("/book");
+      return;
+    }
     const target = ROLE_ROUTE_TARGETS[href];
     if (target) router.replace(`/role-route?target=${target}`);
   };
