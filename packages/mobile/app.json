@@ -10,7 +10,7 @@
     "icon": "./assets/nx-official-icon.png",
     "android": {
       "package": "com.natex.rider",
-      "versionCode": 15,
+      "versionCode": 16,
       "adaptiveIcon": {
         "foregroundImage": "./assets/nx-official-icon.png",
         "backgroundColor": "#0758F4"
