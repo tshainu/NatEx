@@ -17,6 +17,25 @@ const MENU_GROUPS = [
   [["Enrol new merchant", "storefront-outline", "/(rider)/enroll-merchant"], ["Delivery History", "time-outline", "/(rider)/delivered"], ["Failed attempts", "alert-circle-outline", "/(rider)/failed-attempts"]],
 ] as const;
 
+const ROLE_ROUTE_TARGETS = {
+  "/(rider)/home": "riderHome",
+  "/(rider)/deliveries": "riderDeliveries",
+  "/(rider)/my-runsheets": "riderRunsheets",
+  "/(rider)": "riderPickup",
+  "/(rider)/settlement": "riderSettlement",
+  "/(rider)/settlement-report": "riderSettlementReport",
+  "/(rider)/open-ride": "riderOpenRide",
+  "/(rider)/route": "riderRoute",
+  "/(rider)/overtime": "riderOvertime",
+  "/(rider)/leave": "riderLeave",
+  "/(rider)/enroll-merchant": "riderEnrollMerchant",
+  "/(rider)/delivered": "riderDelivered",
+  "/(rider)/failed-attempts": "riderFailedAttempts",
+  "/(transport)": "transportRoot",
+  "/(transport)/book": "transportBook",
+  "/(transport)/trips": "transportTrips",
+} as const;
+
 type MenuHref = (typeof MENU_GROUPS)[number][number][2];
 type RiderDrawerContextValue = { open: () => void };
 const RiderDrawerContext = React.createContext<RiderDrawerContextValue | null>(null);
@@ -41,13 +60,8 @@ function RiderDrawer({ visible, onClose, userName, branch, role, signOut, isHubM
     onClose();
     if (href.startsWith("/(transport)") && role !== "transport") await switchRole("transport");
     else if (href.startsWith("/(rider)") && role !== "rider") await switchRole("rider");
-    // RoleGate changes the mounted Expo Router group asynchronously. Pushing a
-    // child route in the same tick can resolve against the old group and show
-    // Expo Router's Unmatched Route screen (notably for Book a parcel).
-    if (href.startsWith("/(transport)") || href.startsWith("/(rider)")) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    }
-    router.push(href);
+    const target = ROLE_ROUTE_TARGETS[href];
+    if (target) router.replace(`/role-route?target=${target}`);
   };
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><View style={styles.modalRoot}><Pressable style={styles.scrim} onPress={onClose} /><View style={[styles.drawer, { backgroundColor: colors.background, paddingBottom: safeBottom + Space.page }]}><ScrollView contentContainerStyle={styles.drawerContent} showsVerticalScrollIndicator={false}><View style={styles.drawerHandle} /><View style={styles.profile}><View style={[styles.avatar, { backgroundColor: colors.primary }]}><Body color={colors.primaryForeground}>{userName.slice(0, 1).toUpperCase()}</Body></View><View style={styles.flex}><Title>{userName}</Title><Small>{branch}</Small></View><Pressable accessibilityLabel="Close rider menu" onPress={onClose}><Ionicons name="close" size={23} color={colors.mutedForeground} /></Pressable></View><View style={[styles.divider, { backgroundColor: colors.border }]} />{MENU_GROUPS.map((group, groupIndex) => { if (groupIndex === 1 && !isHubManager) return null; return <React.Fragment key={`group-${groupIndex}`}>{group.map(([label, icon, href]) => <Pressable key={label} onPress={() => void openMenuRoute(href)} style={styles.item}><Ionicons name={icon} size={20} color={colors.primary} /><View style={styles.flex}><Body>{label}</Body></View><Ionicons name="chevron-forward" size={17} color={colors.mutedForeground} /></Pressable>)}{groupIndex < MENU_GROUPS.length - 1 ? <View style={[styles.groupDivider, { backgroundColor: colors.border }]} /> : null}</React.Fragment>; })}<View style={styles.footer}><View style={styles.footerRow}><Pressable onPress={async () => { onClose(); await signOut(); router.replace("/login"); }} style={styles.footerAction}><Ionicons name="log-out-outline" size={18} color={colors.statusWarn} /><Small color={colors.statusWarn}>Sign out</Small></Pressable><View style={styles.themeRow}><Pressable onPress={() => void setThemePreference("dark")} style={[styles.themeChoice, { backgroundColor: preference === "dark" ? colors.primary : colors.secondary }]}><Ionicons name="moon-outline" size={15} color={preference === "dark" ? colors.primaryForeground : colors.mutedForeground} /><Small color={preference === "dark" ? colors.primaryForeground : colors.foreground}>Dark</Small></Pressable><Pressable onPress={() => void setThemePreference("day")} style={[styles.themeChoice, { backgroundColor: preference === "day" ? colors.primary : colors.secondary }]}><Ionicons name="sunny-outline" size={15} color={preference === "day" ? colors.primaryForeground : colors.mutedForeground} /><Small color={preference === "day" ? colors.primaryForeground : colors.foreground}>Light</Small></Pressable></View></View></View></ScrollView></View></View></Modal>;
 }
