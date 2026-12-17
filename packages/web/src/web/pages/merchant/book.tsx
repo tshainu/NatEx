@@ -399,6 +399,25 @@ function SingleBooking({
         </Card>
 
         <div className="space-y-5">
+          <Card title="Delivery charge" className="border-2 border-brand/50 bg-brand/5">
+            <div className="rounded-xl border-2 border-brand/35 bg-background px-4 py-4" aria-live="polite">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <span className="text-[14px] font-semibold text-foreground">Calculated delivery charge</span>
+                <span className="font-mono text-2xl font-bold text-brand">
+                  {deliveryQuote.isFetching ? "Calculating…" : deliveryQuote.data ? money(deliveryQuote.data.totalCents) : "—"}
+                </span>
+              </div>
+              <p className="mt-1 text-[12px] text-muted-foreground">
+                {deliveryQuote.error
+                  ? apiMessage(deliveryQuote.error, "Rate unavailable for this merchant or address.")
+                  : !quoteReady
+                    ? "Enter a valid weight and destination district to calculate the rate."
+                    : deliveryQuote.data
+                      ? `${originDistrict === form.destAddress.district ? "Local" : "Outstation"} rate · based on weight and parcel dimensions`
+                      : "Calculating the applicable merchant rate…"}
+              </p>
+            </div>
+          </Card>
           <Card title="Parcel" className="border-2 border-status-good/40">
             <div className="space-y-4">
               <p className="whitespace-nowrap text-[12px] text-muted-foreground">Maximum chargeable weight: {kilogramsLabel(maxWeightGrams)} kg (greater of actual or volumetric weight).</p>
@@ -463,23 +482,6 @@ function SingleBooking({
                 <Field label="Additional charge reason" error={fieldErrors.additionalReason}>
                   <Input value={form.additionalReason} onChange={set("additionalReason")} placeholder="Optional handling reason" />
                 </Field>
-              </div>
-              <div className="rounded-xl border-2 border-brand/35 bg-brand/5 px-4 py-3" aria-live="polite">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-[13px] font-semibold text-foreground">Calculated delivery charge</span>
-                  <span className="font-mono text-xl font-bold text-brand">
-                    {deliveryQuote.isFetching ? "Calculating…" : deliveryQuote.data ? money(deliveryQuote.data.totalCents) : "—"}
-                  </span>
-                </div>
-                <p className="mt-1 text-[12px] text-muted-foreground">
-                  {deliveryQuote.error
-                    ? apiMessage(deliveryQuote.error, "Rate unavailable for this merchant or address.")
-                    : !quoteReady
-                      ? "Enter a valid weight and destination district to calculate the rate."
-                      : deliveryQuote.data
-                        ? `${originDistrict === form.destAddress.district ? "Local" : "Outstation"} rate · based on weight and parcel dimensions`
-                        : "Calculating the applicable merchant rate…"}
-                </p>
               </div>
             </div>
           </Card>
