@@ -185,9 +185,9 @@ function SingleBooking({
   const originDistrict = addressPartsFromLegacy(sender?.address ?? "").district;
   const quoteWeight = "grams" in weight ? weight.grams : 1;
   const quoteDimensions = {
-    lengthCm: form.lengthCm.trim() ? Number(form.lengthCm) : null,
-    widthCm: form.widthCm.trim() ? Number(form.widthCm) : null,
-    heightCm: form.heightCm.trim() ? Number(form.heightCm) : null,
+    lengthCm: Number.isFinite(Number(form.lengthCm)) && Number(form.lengthCm) > 0 ? Number(form.lengthCm) : null,
+    widthCm: Number.isFinite(Number(form.widthCm)) && Number(form.widthCm) > 0 ? Number(form.widthCm) : null,
+    heightCm: Number.isFinite(Number(form.heightCm)) && Number(form.heightCm) > 0 ? Number(form.heightCm) : null,
   };
   const deliveryQuote = useQuery({
     ...orpc.rateCards.merchantQuote.queryOptions({
@@ -202,6 +202,7 @@ function SingleBooking({
     staleTime: 30_000,
     retry: false,
   });
+  const quoteReady = Boolean(originDistrict && form.destAddress.district && "grams" in weight);
 
   const submit = async () => {
     setError(null);
@@ -463,9 +464,22 @@ function SingleBooking({
                   <Input value={form.additionalReason} onChange={set("additionalReason")} placeholder="Optional handling reason" />
                 </Field>
               </div>
-              <div className="rounded-md border border-brand/30 bg-brand/5 px-3 py-2 text-[13px]">
-                <span className="font-medium">Calculated delivery charge: </span>
-                {deliveryQuote.isFetching ? "Calculating…" : deliveryQuote.data ? money(deliveryQuote.data.totalCents) : deliveryQuote.error ? "Unavailable for this address/rate card" : "Enter weight and destination district"}
+              <div className="rounded-xl border-2 border-brand/35 bg-brand/5 px-4 py-3" aria-live="polite">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <span className="text-[13px] font-semibold text-foreground">Calculated delivery charge</span>
+                  <span className="font-mono text-xl font-bold text-brand">
+                    {deliveryQuote.isFetching ? "Calculating…" : deliveryQuote.data ? money(deliveryQuote.data.totalCents) : "—"}
+                  </span>
+                </div>
+                <p className="mt-1 text-[12px] text-muted-foreground">
+                  {deliveryQuote.error
+                    ? apiMessage(deliveryQuote.error, "Rate unavailable for this merchant or address.")
+                    : !quoteReady
+                      ? "Enter a valid weight and destination district to calculate the rate."
+                      : deliveryQuote.data
+                        ? `${originDistrict === form.destAddress.district ? "Local" : "Outstation"} rate · based on weight and parcel dimensions`
+                        : "Calculating the applicable merchant rate…"}
+                </p>
               </div>
             </div>
           </Card>

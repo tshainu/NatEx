@@ -137,9 +137,34 @@ export function ParcelDrawer({
     staleTime: 5 * 60_000,
     retry: false,
   });
+  const liveDeliveryChargeCents = labelQuote.data?.totalCents ?? null;
   const canReprintLabel = Boolean(parcel && ["Booked", "PickedUp", "AtOriginHub"].includes(parcel.status));
   const [editOpen, setEditOpen] = React.useState(false);
   const [editForm, setEditForm] = React.useState<EditForm>(EMPTY_EDIT);
+
+  const editWeightGrams = Math.round(Number(editForm.weightKg) * 1000);
+  const editLengthCm = Number(editForm.lengthCm);
+  const editWidthCm = Number(editForm.widthCm);
+  const editHeightCm = Number(editForm.heightCm);
+  const editOriginDistrict = editForm.originAddress.district;
+  const editDestinationDistrict = editForm.destAddress.district;
+  const editRateQuote = useQuery({
+    ...orpc.rateCards.quoteForMerchant.queryOptions({
+      input: {
+        merchantId: parcel?.merchantId ?? "_",
+        band: editOriginDistrict && editDestinationDistrict && editOriginDistrict === editDestinationDistrict ? "local" : "outstation",
+        weightGrams: Number.isSafeInteger(editWeightGrams) && editWeightGrams > 0 ? editWeightGrams : 1,
+        lengthCm: Number.isFinite(editLengthCm) && editLengthCm > 0 ? editLengthCm : null,
+        widthCm: Number.isFinite(editWidthCm) && editWidthCm > 0 ? editWidthCm : null,
+        heightCm: Number.isFinite(editHeightCm) && editHeightCm > 0 ? editHeightCm : null,
+        requested: [],
+      },
+    }),
+    enabled: editOpen && Boolean(parcel?.merchantId && editOriginDistrict && editDestinationDistrict && editWeightGrams > 0),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const editRateBand = editOriginDistrict && editDestinationDistrict && editOriginDistrict === editDestinationDistrict ? "Local" : "Outstation";
 
   React.useEffect(() => {
     if (!parcel) return;
@@ -319,9 +344,20 @@ export function ParcelDrawer({
                   {money(parcel.codAmountCents)}
                 </KeyValue>
                 <KeyValue label="Delivery charge" mono>
-                  {parcel.codIncludesDeliveryCharge
-                    ? `${money(parcel.deliveryChargeIncludedCents ?? 0)} · Collected`
-                    : "Not included · Not collected"}
+                  <span className="space-y-0.5">
+                    <span className="block">
+                      {parcel.codIncludesDeliveryCharge && parcel.deliveryChargeIncludedCents != null
+                        ? money(parcel.deliveryChargeIncludedCents)
+                        : labelQuote.isFetching
+                          ? "Calculating…"
+                          : liveDeliveryChargeCents != null
+                            ? money(liveDeliveryChargeCents)
+                            : "Unavailable"}
+                    </span>
+                    <span className="block text-[11px] font-normal text-muted-foreground">
+                      Collected: {parcel.codIncludesDeliveryCharge ? "Yes" : "No"}
+                    </span>
+                  </span>
                 </KeyValue>
                 <KeyValue label="Delivery attempts" mono>
                   {parcel.deliveryAttempts}
@@ -393,20 +429,20 @@ export function ParcelDrawer({
         }}
         title={
           <span className="flex items-center gap-2">
-            <span className="inline-flex size-2 rounded-full bg-sky-500" aria-hidden />
+            <span className="inline-flex size-2 rounded-full bg-brand" aria-hidden />
             Edit parcel
           </span>
         }
         description={
           <span>
-            Update <span className="font-mono text-foreground">{parcel?.awb}</span> until it is Bagged.
+            Update <span className="font-mono text-foreground">{parcel?.awb}</span> before bagging locks the shipment.
           </span>
         }
-        className="w-[860px] max-w-[96vw]"
+        className="w-[980px] max-w-[96vw] overflow-hidden"
         footer={
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[12px] text-muted-foreground">Changes are recorded securely against this parcel.</p>
-            <div className="flex gap-2">
+          <div className="flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+            <p className="text-[12px] text-muted-foreground">Changes are audited. Tracking number and status stay unchanged.</p>
+            <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setEditOpen(false)} disabled={saveEdit.isPending}>Cancel</Button>
               <Button pending={saveEdit.isPending} disabled={!editValid} onClick={() => saveEdit.mutate()}>
                 Save changes
@@ -415,39 +451,59 @@ export function ParcelDrawer({
           </div>
         }
       >
-        <div className="space-y-5">
-          <div className="grid gap-3 rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/20 sm:grid-cols-[1fr_auto] sm:items-center">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-700 dark:text-sky-300">Parcel identity</p>
-              <p className="mt-1 font-mono text-[16px] font-semibold tracking-wide">{parcel?.awb}</p>
+        <div className="space-y-6">
+          <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+            <div className="rounded-2xl border border-border bg-muted/25 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="label-xs text-muted-foreground">Parcel identity</p>
+                  <p className="mt-1 font-mono text-xl font-semibold tracking-wide">{parcel?.awb}</p>
+                  <p className="mt-1 text-[12px] text-muted-foreground">Changes are permitted only before the parcel is bagged.</p>
+                </div>
+                {parcel ? <StatusPill status={parcel.status} size="lg" /> : null}
+              </div>
             </div>
-            {parcel ? <StatusPill status={parcel.status} size="lg" /> : null}
+            <div className="rounded-2xl border border-brand/25 bg-brand/5 p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="label-xs text-brand">Estimated delivery rate</p>
+                <span className="rounded-full border border-brand/20 bg-background px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{editRateBand}</span>
+              </div>
+              <p className="mt-2 font-mono text-2xl font-semibold">
+                {editRateQuote.isFetching ? "Calculating…" : editRateQuote.data ? money(editRateQuote.data.totalCents) : "—"}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {editRateQuote.error ? "Rate unavailable for this address or merchant." : "Updates as weight, size, or destination changes."}
+              </p>
+            </div>
           </div>
 
           {saveEdit.error ? <ErrorNote>{apiMessage(saveEdit.error, "The parcel could not be updated.")}</ErrorNote> : null}
 
-          <section className="rounded-xl border border-border p-4">
-            <h3 className="mb-4 text-[13px] font-semibold">Parcel details</h3>
-            <div className="grid grid-cols-4 gap-3">
-              <Field label="Weight (kg)" className="col-span-4 sm:col-span-1"><Input value={editForm.weightKg} onChange={(event) => setEditForm((prev) => ({ ...prev, weightKg: event.target.value }))} inputMode="decimal" /></Field>
+          <section className="rounded-2xl border border-border p-5">
+            <div className="mb-4 flex items-end justify-between gap-3">
+              <div><h3 className="text-sm font-semibold">Parcel details</h3><p className="mt-1 text-[12px] text-muted-foreground">Update the shipment inputs used by the rate card.</p></div>
+              <span className="text-[11px] text-muted-foreground">Required fields marked by validation</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Weight (kg)" className="sm:col-span-2 lg:col-span-1"><Input value={editForm.weightKg} onChange={(event) => setEditForm((prev) => ({ ...prev, weightKg: event.target.value }))} inputMode="decimal" /></Field>
               <Field label="Length (cm)"><Input value={editForm.lengthCm} onChange={(event) => setEditForm((prev) => ({ ...prev, lengthCm: event.target.value }))} inputMode="numeric" /></Field>
               <Field label="Width (cm)"><Input value={editForm.widthCm} onChange={(event) => setEditForm((prev) => ({ ...prev, widthCm: event.target.value }))} inputMode="numeric" /></Field>
               <Field label="Height (cm)"><Input value={editForm.heightCm} onChange={(event) => setEditForm((prev) => ({ ...prev, heightCm: event.target.value }))} inputMode="numeric" /></Field>
-              <Field label="Declared value (Rs.)" className="col-span-2"><Input value={editForm.declaredValue} onChange={(event) => setEditForm((prev) => ({ ...prev, declaredValue: event.target.value }))} inputMode="decimal" /></Field>
-              <Field label="COD (Rs.)" className="col-span-2"><Input value={editForm.codAmount} onChange={(event) => setEditForm((prev) => ({ ...prev, codAmount: event.target.value }))} inputMode="decimal" /></Field>
-              <Field label="Additional amount (Rs.)" className="col-span-2"><Input value={editForm.additionalAmount} onChange={(event) => setEditForm((prev) => ({ ...prev, additionalAmount: event.target.value }))} inputMode="decimal" /></Field>
-              <Field label="Reason" className="col-span-4" hint="Required when the additional amount is positive."><Input value={editForm.additionalAmountReason} onChange={(event) => setEditForm((prev) => ({ ...prev, additionalAmountReason: event.target.value }))} /></Field>
-              <Field label="Description" className="col-span-4"><Input value={editForm.description} onChange={(event) => setEditForm((prev) => ({ ...prev, description: event.target.value }))} /></Field>
+              <Field label="Declared value (Rs.)"><Input value={editForm.declaredValue} onChange={(event) => setEditForm((prev) => ({ ...prev, declaredValue: event.target.value }))} inputMode="decimal" /></Field>
+              <Field label="COD (Rs.)"><Input value={editForm.codAmount} onChange={(event) => setEditForm((prev) => ({ ...prev, codAmount: event.target.value }))} inputMode="decimal" /></Field>
+              <Field label="Additional amount (Rs.)"><Input value={editForm.additionalAmount} onChange={(event) => setEditForm((prev) => ({ ...prev, additionalAmount: event.target.value }))} inputMode="decimal" /></Field>
+              <Field label="Additional amount reason" hint="Required when the amount is positive."><Input value={editForm.additionalAmountReason} onChange={(event) => setEditForm((prev) => ({ ...prev, additionalAmountReason: event.target.value }))} /></Field>
+              <Field label="Description" className="sm:col-span-2 lg:col-span-4"><Input value={editForm.description} onChange={(event) => setEditForm((prev) => ({ ...prev, description: event.target.value }))} /></Field>
             </div>
           </section>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <section className="rounded-xl border border-border p-4">
-              <h3 className="mb-4 text-[13px] font-semibold">Pickup address</h3>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <section className="rounded-2xl border border-border p-5">
+              <div className="mb-4"><h3 className="text-sm font-semibold">Pickup address</h3><p className="mt-1 text-[12px] text-muted-foreground">Used to determine the origin district and rate band.</p></div>
               <AddressFields title="" value={editForm.originAddress} onChange={(originAddress) => setEditForm((prev) => ({ ...prev, originAddress }))} />
             </section>
-            <section className="rounded-xl border border-border p-4">
-              <h3 className="mb-4 text-[13px] font-semibold">Recipient</h3>
+            <section className="rounded-2xl border border-border p-5">
+              <div className="mb-4"><h3 className="text-sm font-semibold">Recipient</h3><p className="mt-1 text-[12px] text-muted-foreground">The destination district drives the final delivery rate.</p></div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Consignee name"><Input value={editForm.consigneeName} onChange={(event) => setEditForm((prev) => ({ ...prev, consigneeName: event.target.value }))} /></Field>
                 <Field label="Consignee phone"><Input value={editForm.consigneePhone} onChange={(event) => setEditForm((prev) => ({ ...prev, consigneePhone: event.target.value }))} inputMode="tel" /></Field>
