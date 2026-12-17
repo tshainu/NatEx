@@ -71,11 +71,16 @@ async function snapshot(principal: Principal, closeDate: string, scopeType: "hub
   const collected = dayLedger.filter((e) => e.type === "COLLECT");
   const deposited = dayLedger.filter((e) => e.type === "DEPOSIT");
   const banked = dayLedger.filter((e) => e.type === "BANK");
+  const inScope = (p: typeof parcels[number]) => scope.branchIds.includes(p.branchId) || (p.originBranchId ? scope.branchIds.includes(p.originBranchId) : false);
+  const acceptedToday = parcels.filter((p) => inScope(p) && localDate(p.createdAt) === closeDate);
   return {
     closeDate, scopeType, scopeId: scope.id, scopeName: scope.name,
     kpis: {
-      parcelCount: parcels.length,
+      parcelCount: acceptedToday.length,
+      totalParcelCount: parcels.length,
+      acceptedTodayCount: acceptedToday.length,
       bookedCount: parcels.filter((p) => p.status.toLowerCase() === "booked").length,
+      bookedTodayCount: acceptedToday.length,
       unbaggedCount: unbagged,
       deliveredCount: deliveredEvents.size,
       collectedCents: sum(collected), depositedCents: sum(deposited), bankedCents: sum(banked),
@@ -130,9 +135,9 @@ export const dailyReports = readProc.input(z.object({ from: date, to: date, scop
   const parsed = rows.map((row) => ({ ...row, summary: JSON.parse(row.summaryJson) as ReturnType<typeof snapshot> extends Promise<infer T> ? T : never }));
   const totals = parsed.reduce((acc, row) => {
     const k = row.summary.kpis;
-    for (const key of ["parcelCount", "bookedCount", "unbaggedCount", "deliveredCount", "collectedCents", "depositedCents", "bankedCents", "riderBalanceCents", "expenseCents"] as const) acc[key] += k[key];
+    for (const key of ["parcelCount", "acceptedTodayCount", "bookedTodayCount", "unbaggedCount", "deliveredCount", "collectedCents", "depositedCents", "bankedCents", "riderBalanceCents", "expenseCents"] as const) acc[key] += k[key];
     return acc;
-  }, { parcelCount: 0, bookedCount: 0, unbaggedCount: 0, deliveredCount: 0, collectedCents: 0, depositedCents: 0, bankedCents: 0, riderBalanceCents: 0, expenseCents: 0 });
+  }, { parcelCount: 0, acceptedTodayCount: 0, bookedTodayCount: 0, unbaggedCount: 0, deliveredCount: 0, collectedCents: 0, depositedCents: 0, bankedCents: 0, riderBalanceCents: 0, expenseCents: 0 });
   return { scope, from: input.from, to: input.to, rows: parsed, periodAggregates: totals };
 });
 
