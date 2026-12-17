@@ -72,15 +72,17 @@ async function snapshot(principal: Principal, closeDate: string, scopeType: "hub
   const deposited = dayLedger.filter((e) => e.type === "DEPOSIT");
   const banked = dayLedger.filter((e) => e.type === "BANK");
   const inScope = (p: typeof parcels[number]) => scope.branchIds.includes(p.branchId) || (p.originBranchId ? scope.branchIds.includes(p.originBranchId) : false);
-  const acceptedToday = parcels.filter((p) => inScope(p) && localDate(p.createdAt) === closeDate);
+  const inScopeIds = new Set(parcels.filter(inScope).map((p) => p.id));
+  const acceptedToday = new Set(events.filter((e) => inScopeIds.has(e.parcelId) && e.toStatus === "AtOriginHub" && localDate(e.ts) === closeDate).map((e) => e.parcelId));
+  const bookedToday = new Set(events.filter((e) => inScopeIds.has(e.parcelId) && e.toStatus === "Booked" && localDate(e.ts) === closeDate).map((e) => e.parcelId));
   return {
     closeDate, scopeType, scopeId: scope.id, scopeName: scope.name,
     kpis: {
-      parcelCount: acceptedToday.length,
+      parcelCount: acceptedToday.size,
       totalParcelCount: parcels.length,
-      acceptedTodayCount: acceptedToday.length,
+      acceptedTodayCount: acceptedToday.size,
       bookedCount: parcels.filter((p) => p.status.toLowerCase() === "booked").length,
-      bookedTodayCount: acceptedToday.length,
+      bookedTodayCount: bookedToday.size,
       unbaggedCount: unbagged,
       deliveredCount: deliveredEvents.size,
       collectedCents: sum(collected), depositedCents: sum(deposited), bankedCents: sum(banked),
