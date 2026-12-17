@@ -26,3 +26,4 @@ export * from "./schema/rider-gps";
 export * from "./schema/rider-operations";
 export * from "./schema/shared";
 export * from "./schema/sms-platform";
+export * from "./schema/operations-finance";

@@ -5,7 +5,7 @@ import { AgentFeedback } from "@runablehq/website-runtime";
 import { AuthProvider, useAuth } from "./components/auth-provider";
 import { Shell } from "./components/natex/shell";
 import { Page, Card } from "./components/natex/page";
-import { mayVisitAny, portalForRoles, rolesOfUser } from "./lib/permissions";
+import { mayUseNosConsole, mayVisitAny, portalForRoles, rolesOfUser } from "./lib/permissions";
 
 import Login from "./pages/login";
 import Track from "./pages/track";
@@ -28,6 +28,9 @@ import OpsRunsheets from "./pages/ops/runsheets";
 import OpsNdr from "./pages/ops/ndr";
 import OpsCodLedger from "./pages/ops/cod-ledger";
 import OpsRiderSettlement from "./pages/ops/rider-settlement";
+import ExpenseManagement from "./pages/ops/expense-management";
+import DayEnd from "./pages/ops/day-end";
+import DailyReports from "./pages/ops/reports/daily-reports";
 import OpsParcelAging from "./pages/ops/reports/parcels";
 import OpsHubMovement from "./pages/ops/reports/movement";
 import OpsCodReconciliation from "./pages/ops/reports/cod";
@@ -50,6 +53,7 @@ import AdminSettings from "./pages/admin/settings";
 import AdminTemplates from "./pages/admin/templates";
 import AdminAudit from "./pages/admin/audit";
 import AdminMonitor from "./pages/admin/monitor";
+import AdminDatabase from "./pages/admin/database";
 import AdminAwbBatches from "./pages/admin/awb-batches";
 import AdminSmsPlatform from "./pages/admin/sms-platform";
 import SecurityPage from "./pages/security";
@@ -82,6 +86,7 @@ import MerchantTracking from "./pages/merchant/tracking";
 import MerchantNdr from "./pages/merchant/ndr";
 import MerchantFinance from "./pages/merchant/finance";
 import FieldHome from "./pages/field/index";
+import FieldAttendance from "./pages/field/attendance";
 
 /**
  * Routing. Every authenticated screen lives inside <Shell>; sign-in and parcel
@@ -104,6 +109,10 @@ function Authenticated({ children }: { children: React.ReactNode }) {
   }
 
   const roles = rolesOfUser(session.user);
+  const nosConsoleRoute = ["/admin/audit", "/admin/monitor", "/admin/database"].some((prefix) => location === prefix || location.startsWith(`${prefix}/`));
+  if (nosConsoleRoute && !mayUseNosConsole(session.user)) {
+    return <Redirect to={portalForRoles(roles).home} replace />;
+  }
   if (!mayVisitAny(roles, location)) {
     return <Redirect to={portalForRoles(roles).home} replace />;
   }
@@ -248,6 +257,15 @@ function Routes() {
       <Portal path="/ops/rider-settlement">
         <OpsRiderSettlement />
       </Portal>
+      <Portal path="/ops/expenses">
+        <ExpenseManagement />
+      </Portal>
+      <Portal path="/ops/day-end">
+        <DayEnd />
+      </Portal>
+      <Portal path="/ops/reports/daily">
+        <DailyReports />
+      </Portal>
       <Portal path="/ops/reports/parcels">
         <OpsParcelAging />
       </Portal>
@@ -357,6 +375,9 @@ function Routes() {
       </Portal>
       <Portal path="/admin/monitor">
         <AdminMonitor />
+      </Portal>
+      <Portal path="/admin/database">
+        <AdminDatabase />
       </Portal>
       <Portal path="/admin/awb-batches">
         <AdminAwbBatches />
@@ -475,6 +496,9 @@ function Routes() {
       {/* Field staff — the real work happens in the mobile app */}
       <Portal path="/field">
         <FieldHome />
+      </Portal>
+      <Portal path="/field/attendance">
+        <FieldAttendance />
       </Portal>
 
       <Route>

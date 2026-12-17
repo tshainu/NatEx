@@ -1,0 +1,39 @@
+import * as React from "react";
+import { Page, Card, ErrorNote, SuccessNote } from "@/components/natex/page";
+import { Field, Input, Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { ExportableTable } from "@/components/natex/exportable-table";
+import { apiMessage } from "@/lib/api";
+import { useAuthorizedBranches, useExpenses, useExpenseCreate, useExpenseVoid } from "@/queries/operations-finance";
+
+const today = new Date().toISOString().slice(0, 10);
+const money = (cents: number) => `LKR ${(cents / 100).toLocaleString("en-LK", { minimumFractionDigits: 2 })}`;
+type Category = "parcel" | "bag" | "transit" | "person" | "other";
+
+export default function ExpenseManagement() {
+  const branches = useAuthorizedBranches();
+  const [from, setFrom] = React.useState(today), [to, setTo] = React.useState(today), [branchId, setBranchId] = React.useState("");
+  const [category, setCategory] = React.useState<"" | Category>(""), [status, setStatus] = React.useState<"active" | "voided" | "">("active");
+  const expenses = useExpenses({ from, to, branchId: branchId || undefined, category: category || undefined, status: status || undefined });
+  const create = useExpenseCreate(), voidExpense = useExpenseVoid();
+  const [form, setForm] = React.useState({ expenseDate: today, branchId: "", amount: "", paymentMethod: "Cash", category: "other" as Category, awb: "", bagCode: "", tripCode: "", personName: "", description: "" });
+  const rows = (expenses.data ?? []) as Array<any>;
+  const activeTotal = rows.filter((r) => r.status === "active").reduce((n, r) => n + r.amountCents, 0);
+  const set = (key: string, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const submit = () => create.mutate({ expenseDate: form.expenseDate, branchId: form.branchId, amountCents: Math.round(Number(form.amount) * 100), paymentMethod: form.paymentMethod, category: form.category, awb: form.category === "parcel" ? form.awb || null : null, bagCode: form.category === "bag" ? form.bagCode || null : null, tripCode: form.category === "transit" ? form.tripCode || null : null, personName: form.category === "person" ? form.personName || null : null, description: form.description || null });
+  const error = expenses.error ?? create.error ?? voidExpense.error;
+  return <Page title="Expense management" description="Record operating spend against an authorized hub. Expenses are append-only; void a record with a reason instead of deleting it.">
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="flex flex-col gap-5">
+        <Card title="Expense register" description="Filter the visible register by date, hub, category and status." actions={<Badge variant="brand">Active total {money(activeTotal)}</Badge>}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field><Field label="To"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field><Field label="Hub / branch"><Select value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">All authorized hubs</option>{(branches.data ?? []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field><Field label="Category"><Select value={category} onChange={(e) => setCategory(e.target.value as any)}><option value="">All categories</option>{["parcel", "bag", "transit", "person", "other"].map((v) => <option key={v}>{v}</option>)}</Select></Field><Field label="Status"><Select value={status} onChange={(e) => setStatus(e.target.value as any)}><option value="active">Active</option><option value="voided">Voided</option><option value="">All statuses</option></Select></Field></div>
+        </Card>
+        {error ? <ErrorNote>{apiMessage(error, "Expenses are unavailable right now.")}</ErrorNote> : null}
+        <Card title={`${rows.length} expense${rows.length === 1 ? "" : "s"}`} bodyClassName="p-0"><ExportableTable filename={`natex-expenses-${from}-${to}.csv`} className="w-full text-left text-[12px]"><thead className="border-b border-border bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground"><tr>{["Date", "Hub", "Category", "Reference", "Payment", "Amount", "Status", "Action"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead><tbody className="divide-y divide-border">{rows.map((r) => <tr key={r.id}><td className="px-4 py-3 font-mono">{r.expenseDate}</td><td className="px-4 py-3">{r.branchId}</td><td className="px-4 py-3"><Badge variant="muted">{r.category}</Badge></td><td className="px-4 py-3">{r.awb ?? r.bagCode ?? r.tripCode ?? r.personName ?? r.description ?? "—"}</td><td className="px-4 py-3">{r.paymentMethod}</td><td className="px-4 py-3 text-right font-mono">{money(r.amountCents)}</td><td className="px-4 py-3"><Badge variant={r.status === "active" ? "good" : "bad"}>{r.status}</Badge></td><td className="px-4 py-3">{r.status === "active" ? <Button size="sm" variant="ghost" onClick={() => { const reason = window.prompt("Reason for voiding this expense:"); if (reason?.trim()) voidExpense.mutate({ id: r.id, reason: reason.trim() }); }}>Void</Button> : <span className="text-muted-foreground">{r.voidReason}</span>}</td></tr>)}</tbody></ExportableTable>{!expenses.isLoading && rows.length === 0 ? <p className="p-5 text-[13px] text-muted-foreground">No expenses match this filter.</p> : null}</Card>
+      </div>
+      <Card title="Record an expense" description="Only the hub choices returned by the server can be selected."><div className="flex flex-col gap-4"><Field label="Expense date"><Input type="date" value={form.expenseDate} onChange={(e) => set("expenseDate", e.target.value)} /></Field><Field label="Hub / branch"><Select value={form.branchId} onChange={(e) => set("branchId", e.target.value)}><option value="">Select an authorized hub</option>{(branches.data ?? []).map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field><div className="grid grid-cols-2 gap-3"><Field label="Amount (LKR)"><Input type="number" min="0.01" step="0.01" value={form.amount} onChange={(e) => set("amount", e.target.value)} /></Field><Field label="Payment method"><Input value={form.paymentMethod} onChange={(e) => set("paymentMethod", e.target.value)} placeholder="Cash, card, transfer" /></Field></div><Field label="Category"><Select value={form.category} onChange={(e) => set("category", e.target.value)}>{["parcel", "bag", "transit", "person", "other"].map((v) => <option key={v}>{v}</option>)}</Select></Field>{form.category === "parcel" ? <Field label="Parcel AWB"><Input value={form.awb} onChange={(e) => set("awb", e.target.value)} /></Field> : null}{form.category === "bag" ? <Field label="Bag code"><Input value={form.bagCode} onChange={(e) => set("bagCode", e.target.value)} /></Field> : null}{form.category === "transit" ? <Field label="Trip detail"><Input value={form.tripCode} onChange={(e) => set("tripCode", e.target.value)} placeholder="Trip code or detail" /></Field> : null}{form.category === "person" ? <Field label="Person"><Input value={form.personName} onChange={(e) => set("personName", e.target.value)} /></Field> : null}<Field label="Description"><Textarea value={form.description} onChange={(e) => set("description", e.target.value)} placeholder="Why was this spend incurred?" /></Field><Button disabled={!form.branchId || Number(form.amount) <= 0 || !form.paymentMethod.trim() || create.isPending} pending={create.isPending} onClick={submit}>Record expense</Button>{create.isSuccess ? <SuccessNote>Expense recorded.</SuccessNote> : null}{create.error ? <ErrorNote>{apiMessage(create.error, "Expense could not be recorded.")}</ErrorNote> : null}</div></Card>
+    </div>
+  </Page>;
+}

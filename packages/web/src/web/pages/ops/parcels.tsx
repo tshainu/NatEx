@@ -28,6 +28,8 @@ interface Row {
   destinationResolutionStatus: string;
   weightGrams: number;
   codAmountCents: number;
+  codIncludesDeliveryCharge: boolean;
+  deliveryChargeIncludedCents: number | null;
   createdAt: string | Date;
 }
 
@@ -145,6 +147,23 @@ export default function OpsParcels() {
           amount(r.codAmountCents)
         ) : (
           <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      key: "deliveryCharge",
+      header: "Delivery charge collected",
+      width: "w-[190px]",
+      className: "font-mono",
+      cell: (r) =>
+        r.codIncludesDeliveryCharge ? (
+          <span>
+            {r.deliveryChargeIncludedCents != null ? amount(r.deliveryChargeIncludedCents) : "Amount unavailable"}
+            <span className="ml-1.5 font-sans text-[11px] text-status-good">Yes</span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">
+            — <span className="ml-1.5 font-sans text-[11px]">No</span>
+          </span>
         ),
     },
     {

@@ -23,6 +23,7 @@ import { hrTimesheets } from "./routes/hr-timesheets";
 import { hrTermination } from "./routes/hr-termination";
 import { hrAttendance } from "./routes/hr-attendance";
 import { audit } from "./routes/audit";
+import { databaseBackup } from "./routes/database-backup";
 import { identity } from "./routes/identity";
 import { identityAdmin } from "./routes/identity-admin";
 import { merchantAdmin } from "./routes/merchant-admin";
@@ -44,6 +45,7 @@ import { transportReport } from "./routes/transport-report";
 import { awbBatches } from "./routes/awb-batches";
 import { riderGps } from "./routes/rider-gps";
 import { riderOperations } from "./routes/rider-operations";
+import { operationsFinance } from "./routes/operations-finance";
 import { registerPublicLocationsRoute } from "./routes/public-locations";
 import { problemResponse, problem } from "./shared/errors";
 import { listBranches } from "./modules/identity/service";
@@ -89,12 +91,14 @@ export const router = {
   // M5 — admin portal & hardening (§10 M5).
   settings,
   audit,
+  databaseBackup,
   monitor,
   // Round 6 — admin company dashboard.
   dashboard,
   awbBatches,
   riderGps,
   riderOperations,
+  operationsFinance,
 };
 
 export type AppRouter = typeof router;

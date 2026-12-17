@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 
 // Always override any inherited/.env database before importing application modules.
 const sqlitePath = join(tmpdir(), `natex-registration-${process.pid}-${Date.now()}.db`);
@@ -19,7 +20,7 @@ const ddl = [
   `CREATE TABLE merchants_merchant (
     id TEXT PRIMARY KEY, branch_id TEXT NOT NULL, pickup_rider_id TEXT, name TEXT NOT NULL,
     vat_no TEXT, address TEXT NOT NULL, lat_e6 INTEGER, lng_e6 INTEGER, contact_name TEXT NOT NULL,
-    contact_phone TEXT NOT NULL, rate_card_id TEXT, cod_enabled INTEGER NOT NULL DEFAULT 1,
+    contact_phone TEXT NOT NULL, birthday TEXT, rate_card_id TEXT, cod_enabled INTEGER NOT NULL DEFAULT 1,
     pod_policy TEXT NOT NULL DEFAULT 'signature', status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE cod_merchant_payout (
@@ -79,7 +80,7 @@ const ddl = [
   `CREATE TABLE identity_user (
     id TEXT PRIMARY KEY, branch_id TEXT NOT NULL REFERENCES identity_branch(id), role TEXT NOT NULL,
     roles TEXT NOT NULL DEFAULT '', username TEXT UNIQUE, password_hash TEXT, name TEXT NOT NULL,
-    phone TEXT NOT NULL UNIQUE, device_id TEXT, status TEXT NOT NULL DEFAULT 'active', merchant_id TEXT,
+    phone TEXT NOT NULL UNIQUE, device_id TEXT, push_token TEXT, status TEXT NOT NULL DEFAULT 'active', merchant_id TEXT,
     created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE merchants_rate_card (
@@ -409,6 +410,18 @@ describe("merchant registration backend (isolated SQLite)", () => {
     }]);
     expect(sent[0]!.body).toContain(onboardingPassword);
     expect((await merchantsService.getRegistrationRequest(request.id)).confirmationSmsState).toBe("sent");
+  });
+
+  test("allows onboarding without bank details and leaves payout setup for Finance", async () => {
+    const request = await createRequest();
+    const onboarded = await onboardMerchant(onboardingInput(request.id), ACTOR);
+
+    expect(onboarded.merchant.id).toBeTruthy();
+    expect(await db.select().from(codMerchantPayout).where(eq(codMerchantPayout.merchantId, onboarded.merchant.id))).toHaveLength(0);
+    expect(await merchantsService.getRegistrationRequest(request.id)).toMatchObject({
+      status: "converted",
+      merchantId: onboarded.merchant.id,
+    });
   });
 
   test("rolls back merchant/rate/user writes on failure and rejects concurrent duplicate conversion", async () => {

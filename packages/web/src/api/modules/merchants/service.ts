@@ -135,10 +135,11 @@ export async function merchantOptions(scope: Principal) {
     .from(merchant)
     .where(scopeFilter(scope));
 
-  // Staff book by district, not by the individual branch record. Only the two
-  // ultimate roles bypass this restriction; the branch fallback preserves safe
-  // behavior for legacy branches whose address is not yet structured.
-  if (isUltimateAdminRole(scope.role) || scope.role === "merchant") return rows;
+  // Regular staff book by district, not by the individual branch record. GOM
+  // and the two ultimate roles have company-wide merchant access; the branch
+  // fallback preserves safe behavior for legacy branches whose address is not
+  // yet structured.
+  if (scope.role === "gom" || isUltimateAdminRole(scope.role) || scope.role === "merchant") return rows;
   const assignedBranch = await getBranch(scope.branchId);
   const assignedDistrict = districtFromAddress(assignedBranch?.address);
   if (!assignedDistrict) return rows;
@@ -158,15 +159,15 @@ export async function merchantOptions(scope: Principal) {
 }
 
 /**
- * Booking visibility for a staff principal. Only the two ultimate roles keep
- * company-wide access; other staff may book merchants in their own district,
- * including merchants owned by another branch in that district.
+ * Booking visibility for a staff principal. GOM and the two ultimate roles
+ * keep company-wide access; other staff may book merchants in their own
+ * district, including merchants owned by another branch in that district.
  */
 export async function merchantMayBeBookedByDistrict(
   row: MerchantRow,
   scope: Principal,
 ): Promise<boolean> {
-  if (isUltimateAdminRole(scope.role) || scope.role === "merchant") return true;
+  if (scope.role === "gom" || isUltimateAdminRole(scope.role) || scope.role === "merchant") return true;
   const assignedBranch = await getBranch(scope.branchId);
   const assignedDistrict = districtFromAddress(assignedBranch?.address);
   const merchantDistrict = districtFromAddress(row.address);

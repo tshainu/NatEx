@@ -10,6 +10,7 @@ import { TabStrip, useTabParam } from "@/components/natex/tab-strip";
 import { DataTable, type Column } from "@/components/natex/data-table";
 import { client, orpc, apiMessage } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { useAuth } from "@/components/auth-provider";
 import { awbRangeMatchesQuery } from "./awb-batch-search";
 
 type AwbBatchList = Awaited<ReturnType<typeof client.awbBatches.list>>;
@@ -144,6 +145,8 @@ ${unused.length ? `<ol>${items}</ol>` : '<p class="empty">All labels in this bat
 }
 
 export default function AdminAwbBatches() {
+  const { role } = useAuth();
+  const mayRetire = role === "super_admin" || role === "nos_admin";
   const queryClient = useQueryClient();
   const [batchCount, setBatchCount] = React.useState("1");
   const [numbersPerBatch, setNumbersPerBatch] = React.useState("1000");
@@ -401,11 +404,11 @@ export default function AdminAwbBatches() {
         </div>
       ),
     },
-    {
+    ...(mayRetire ? [{
       key: "retire",
       header: "Retire unused",
       width: "w-[150px]",
-      cell: (row) => (
+      cell: (row: BatchRow) => (
         <Button
           type="button"
           size="sm"
@@ -418,7 +421,7 @@ export default function AdminAwbBatches() {
           Retire
         </Button>
       ),
-    },
+    } satisfies Column<BatchRow>] : []),
   ];
 
   const inventoryColumns: Column<InventoryRow>[] = [

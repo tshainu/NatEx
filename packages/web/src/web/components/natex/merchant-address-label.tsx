@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import JsBarcode from "jsbarcode";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { normalizeAddressForDisplay } from "@/lib/address";
 
 export interface MerchantAddressLabelProps {
   awb: string;
@@ -79,7 +80,7 @@ export function MerchantAddressLabel({
         <header className="natex-merchant-label-print__from">
           <p className="natex-merchant-label-print__eyebrow">FROM</p>
           <p className="natex-merchant-label-print__name">{fromName || "Merchant"}</p>
-          <p>{fromAddress || "Pickup address on file"}</p>
+          <p>{normalizeAddressForDisplay(fromAddress) || "Pickup address on file"}</p>
           {fromPhone ? <p>Tel: {fromPhone}</p> : null}
         </header>
         <div className="natex-merchant-label-print__rule" />
@@ -87,7 +88,7 @@ export function MerchantAddressLabel({
           <p className="natex-merchant-label-print__eyebrow">DELIVER TO</p>
           <p className="natex-merchant-label-print__name">{toName || "—"}</p>
           {toPhone ? <p>Tel: {toPhone}</p> : null}
-          <p className="natex-merchant-label-print__address">{toAddress || "—"}</p>
+          <p className="natex-merchant-label-print__address">{normalizeAddressForDisplay(toAddress) || "—"}</p>
         </section>
         <footer className="natex-merchant-label-print__tracking">
           <p className="natex-merchant-label-print__eyebrow">TRACKING NUMBER</p>

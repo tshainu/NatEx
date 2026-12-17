@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminProc, merchantProc, mutate, opsProc } from "../middleware/pipeline";
+import { adminProc, merchantProc, mutate, opsProc, ultimateAdminProc } from "../middleware/pipeline";
 import * as awbBatchService from "../modules/parcels/awb-batches";
 import { MAX_LABELS_PER_GENERATION, MAX_NUMBERS_PER_BATCH } from "../modules/parcels/awb-series";
 import * as merchantsService from "../modules/merchants/service";
@@ -68,7 +68,7 @@ export const assign = adminProc
     ),
   );
 
-export const retire = adminProc
+export const retire = ultimateAdminProc
   .input(z.object({ batchId: z.string().min(1).max(100) }))
   .handler(({ input, context }) =>
     mutate(

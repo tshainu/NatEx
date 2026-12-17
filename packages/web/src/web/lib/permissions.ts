@@ -36,6 +36,7 @@ const OPS: PortalConfig = {
     { label: "Customer counter booking", to: "/ops/freight-counter" },
     { label: "COD collections", to: "/ops/cod" },
     { label: "Rider Settlement", to: "/ops/rider-settlement" },
+    { label: "Expense management", to: "/ops/expenses" },
     { label: "Pickup manifests", to: "/ops/manifests" },
     { label: "Hub receipt", to: "/ops/hub-receipt" },
     // §8 NDR/SLA queue + the RTO register. Ops-and-admin: closing an NDR and
@@ -91,6 +92,7 @@ const HUB_MANAGER_HIDDEN_PATHS = [
 ];
 
 const REPORTS_NAV: NavItem[] = [
+  { label: "Daily reports", to: "/ops/reports/daily" },
   { label: "Parcel status & aging", to: "/ops/reports/parcels" },
   { label: "Delivery & failed attempts", to: "/ops/reports/delivery" },
   { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
@@ -136,10 +138,14 @@ const ULTIMATE_ADMIN: PortalConfig = {
     { label: "Settings", to: "/admin/settings" },
     { label: "Templates", to: "/admin/templates" },
     { label: "SMS Platform", to: "/admin/sms-platform" },
-    { label: "Audit log", to: "/admin/audit" },
-    { label: "System monitor", to: "/admin/monitor" },
   ],
 };
+
+const NOS_CONSOLE_NAV: NavItem[] = [
+  { label: "Audit log", to: "/admin/audit" },
+  { label: "System monitor", to: "/admin/monitor" },
+  { label: "Database", to: "/admin/database" },
+];
 
 /**
  * Admin screens ops may READ (the server refuses ops writes on all of them).
@@ -153,6 +159,7 @@ const ADMIN_ONLY_PATHS = [
   "/admin/templates",
   "/admin/audit",
   "/admin/monitor",
+  "/admin/database",
 ];
 
 /** The whole-company view — adminProc server-side, so admin's sidebar only. */
@@ -174,6 +181,7 @@ const FINANCE: PortalConfig = {
     { label: "Rider COD report", to: "/ops/reports/cod" },
     { label: "Rider GPS routes", to: "/ops/reports/rider-routes" },
     { label: "Vehicle running chart", to: "/ops/reports/vehicle-running" },
+    { label: "Daily reports", to: "/ops/reports/daily" },
   ],
 };
 
@@ -197,6 +205,7 @@ const HR: PortalConfig = {
     { label: "Rider COD report", to: "/ops/reports/cod" },
     { label: "Rider GPS routes", to: "/ops/reports/rider-routes" },
     { label: "Vehicle running chart", to: "/ops/reports/vehicle-running" },
+    { label: "Daily reports", to: "/ops/reports/daily" },
   ],
 };
 
@@ -224,7 +233,7 @@ const FIELD: PortalConfig = {
   portal: "field",
   name: "Field staff",
   home: "/field",
-  nav: [{ label: "Use the mobile app", to: "/field" }, { label: "Rider COD report", to: "/ops/reports/cod" }, { label: "Merchants list", to: "/ops/reports/merchants" }],
+  nav: [{ label: "Use the mobile app", to: "/field" }, { label: "My Attendance", to: "/field/attendance" }, { label: "Rider COD report", to: "/ops/reports/cod" }, { label: "Merchants list", to: "/ops/reports/merchants" }],
 };
 
 export function portalFor(role: Role): PortalConfig {
@@ -235,8 +244,9 @@ export function portalFor(role: Role): PortalConfig {
       return ADMIN;
     case "super_admin":
     case "nos_admin":
-    case "gom":
       return ULTIMATE_ADMIN;
+    case "gom":
+      return ADMIN;
     case "finance":
       return FINANCE;
     case "hr":
@@ -256,14 +266,24 @@ export function portalFor(role: Role): PortalConfig {
  * get a read-only look at the admin lists (the server refuses their writes).
  */
 export function navFor(role: Role): { title: string; items: NavItem[] }[] {
-  if (role === "super_admin" || role === "nos_admin" || role === "gom") {
+  if (role === "super_admin" || role === "nos_admin") {
     return [
       { title: "Overview", items: OVERVIEW_NAV },
       { title: "Operations", items: OPS.nav },
       { title: "Transport", items: TRANSPORT_NAV },
       { title: "Administration", items: ULTIMATE_ADMIN.nav },
+      { title: "NOS Console", items: NOS_CONSOLE_NAV },
       { title: "HR & Payroll", items: HR.nav },
       { title: "Finance", items: FINANCE.nav },
+      { title: "Reports", items: REPORTS_NAV },
+    ];
+  }
+  if (role === "gom") {
+    return [
+      { title: "Overview", items: OVERVIEW_NAV },
+      { title: "Operations", items: OPS.nav },
+      { title: "Transport", items: TRANSPORT_NAV },
+      { title: "Administration", items: ADMIN.nav },
       { title: "Reports", items: REPORTS_NAV },
     ];
   }
@@ -311,7 +331,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 /** Roles that may reach a given path prefix in the UI. */
 export function mayVisit(role: Role, path: string): boolean {
-  if (role === "super_admin" || role === "nos_admin" || role === "gom") return true;
+  if (role === "super_admin" || role === "nos_admin") return true;
   if (path.startsWith("/ops")) {
     if (role === "ops" && HUB_MANAGER_HIDDEN_PATHS.some((hiddenPath) => path.startsWith(hiddenPath))) return false;
     if (
@@ -321,15 +341,17 @@ export function mayVisit(role: Role, path: string): boolean {
       path.startsWith("/ops/reports/rider-routes") ||
       path.startsWith("/ops/reports/vehicle-running") ||
       path.startsWith("/ops/reports/merchants") ||
-      path.startsWith("/ops/reports/cod")
+      path.startsWith("/ops/reports/cod") ||
+      path.startsWith("/ops/reports/daily")
     )
-      return ["ops", "regional_manager", "admin", "hr", "finance", "rider", "transport"].includes(role);
-    if (role === "ops" || role === "regional_manager" || role === "admin") return true;
+      return ["ops", "regional_manager", "admin", "gom", "hr", "finance", "rider", "transport"].includes(role);
+    if (role === "ops" || role === "regional_manager" || role === "admin" || role === "gom") return true;
     // Transport staff reach the custody screens only, matching the server gate.
     return role === "transport" && TRANSPORT_PATHS.some((prefix) => path.startsWith(prefix));
   }
   if (path.startsWith("/admin")) {
     if (role === "admin") return !ADMIN_ONLY_PATHS.some((prefix) => path.startsWith(prefix));
+    if (role === "gom") return !ADMIN_ONLY_PATHS.some((prefix) => path.startsWith(prefix));
     if (role === "hr") return path === "/admin/sms-platform";
     if (role === "regional_manager") return path === "/admin/regions";
     return false;
@@ -342,6 +364,7 @@ export function mayVisit(role: Role, path: string): boolean {
     );
   }
   if (path.startsWith("/merchant")) return role === "merchant";
+  if (path.startsWith("/field/attendance")) return ["rider", "transport", "regional_manager", "ops", "admin", "gom", "super_admin", "nos_admin"].includes(role);
   if (path.startsWith("/field")) return role === "rider" || role === "transport";
   return true;
 }
@@ -352,6 +375,11 @@ export function rolesOfUser(user: { role: Role; roles?: Role[] }): Role[] {
   // secondary-role array. This is important for department logins: HR must
   // retain HR + Payroll, and HR + Admin must retain Administration too.
   return [...new Set([user.role, ...(user.roles ?? [])])];
+}
+
+/** The Demo Admin identity and NOS Admin role are the only NOS Console principals. */
+export function mayUseNosConsole(user: { id: string; role: Role; roles?: Role[] }): boolean {
+  return user.id === "usr_demo_admin" || rolesOfUser(user).includes("nos_admin");
 }
 
 /** Priority order for choosing a multi-role user's home portal. */

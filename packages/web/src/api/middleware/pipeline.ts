@@ -1,6 +1,6 @@
 import { base } from "../__core/app";
 import { withRequestId } from "./request-id";
-import { withAuth, withAuthAllowingPendingMfa, requireRole } from "./auth";
+import { withAuth, withAuthAllowingPendingMfa, requireRole, requireNosConsoleAccess } from "./auth";
 import * as idem from "./idempotency";
 import { consumeToken, clientIp, type BucketSpec } from "./rate-limit";
 import { writeAudit } from "../shared/audit";
@@ -38,12 +38,14 @@ export const authedProc = publicProc.use(withAuth);
 export const mfaProc = publicProc.use(withAuthAllowingPendingMfa);
 
 export const riderProc = authedProc.use(requireRole("rider"));
+/** Personal attendance is available to field staff and operational staff with an HR record. */
+export const attendanceSelfProc = authedProc.use(requireRole("rider", "transport", "regional_manager", "ops", "gom"));
 export const opsProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"));
-export const attendanceEntryProc = authedProc.use(requireRole("hr", "ops", "gom", "super_admin", "nos_admin"));
-export const financeProc = authedProc.use(requireRole("finance", "admin", "gom"));
-export const hrProc = authedProc.use(requireRole("hr", "gom"));
-export const hrReadProc = authedProc.use(requireRole("hr", "ops", "gom", "regional_manager"));
-export const payrollReadProc = authedProc.use(requireRole("hr", "finance", "gom"));
+export const attendanceEntryProc = authedProc.use(requireRole("hr", "ops", "super_admin", "nos_admin"));
+export const financeProc = authedProc.use(requireRole("finance", "admin"));
+export const hrProc = authedProc.use(requireRole("hr"));
+export const hrReadProc = authedProc.use(requireRole("hr", "ops", "regional_manager"));
+export const payrollReadProc = authedProc.use(requireRole("hr", "finance"));
 export const performanceReadProc = authedProc.use(requireRole("ops", "hr", "finance", "admin", "gom", "super_admin", "nos_admin", "regional_manager"));
 /** Read-only operational reports for Regional Managers; never grants parcel-processing writes. */
 export const regionalReadProc = authedProc.use(requireRole("ops", "admin", "finance", "gom", "super_admin", "nos_admin", "regional_manager"));
@@ -57,6 +59,7 @@ export const adminProc = authedProc.use(requireRole("admin", "gom", "super_admin
 export const smsPlatformProc = authedProc.use(requireRole("hr", "admin", "gom", "super_admin", "nos_admin"));
 /** Company dashboard and system-control surfaces are restricted to roles created in the backend. */
 export const ultimateAdminProc = authedProc.use(requireRole("super_admin", "nos_admin"));
+export const nosConsoleProc = authedProc.use(requireNosConsoleAccess());
 export const merchantProc = authedProc.use(requireRole("merchant"));
 /**
  * Doorstep actions (§6 role table for Delivered / DeliveryAttempted /
@@ -96,7 +99,7 @@ export const deskProc = authedProc.use(requireRole("ops", "admin", "finance", "g
  * review these were readProc, which let any rider or transport clerk read any
  * merchant's full bank account number.
  */
-export const moneyReadProc = authedProc.use(requireRole("ops", "admin", "finance", "gom", "merchant"));
+export const moneyReadProc = authedProc.use(requireRole("ops", "admin", "finance", "merchant"));
 /**
  * Staff plus merchant users. Used only on reads where the module service
  * applies PROJECT.md §5 row-level scoping — a merchant principal reaching one
@@ -132,6 +135,8 @@ export interface MutateOptions {
   bucket?: BucketSpec;
   /** Skip the Idempotency-Key requirement (only for non-side-effecting writes). */
   idempotency?: boolean;
+  /** Replace the audited response projection when the returned value is sensitive or large. */
+  auditAfter?: (result: unknown) => unknown;
   /** Only set when run() writes the audit in the SAME transaction as its business changes. */
   auditWrittenByHandler?: boolean;
 }
@@ -187,7 +192,7 @@ export async function mutate<T>(
         action: options.action,
         actor: context.principal,
         requestId: context.requestId,
-        after: result,
+        after: options.auditAfter ? options.auditAfter(result) : result,
       });
     }
 

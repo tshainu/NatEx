@@ -269,14 +269,16 @@
     display: block !important;
     width: 76.2mm !important;
     max-width: 76.2mm !important;
+    box-sizing: border-box !important;
     margin: 0 !important;
-    padding: 0 !important;
+    padding: 2mm !important;
     overflow: visible !important;
     background: #fff !important;
     color: #000 !important;
     font-family: Arial, Helvetica, sans-serif !important;
     font-size: 9pt !important;
     line-height: 1.25 !important;
+    border: 0.4mm solid #000 !important;
     box-shadow: none !important;
   }
 

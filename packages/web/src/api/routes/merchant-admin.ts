@@ -26,7 +26,7 @@ const payoutDetails = z.object({
   bankName: z.string().trim().min(2).max(200),
   branchName: z.string().trim().min(2).max(200),
   accountNumber: z.string().trim().regex(/^[0-9][0-9 -]{3,40}$/, "Enter a valid bank account number."),
-}).optional();
+}).nullish();
 
 export const registrationRequests = adminProc
   .input(z.object({

@@ -1,10 +1,10 @@
 import * as React from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { LogOut, Building2, ShieldCheck, ChevronDown, Bell, CheckCircle2 } from "lucide-react";
+import { LogOut, Building2, ShieldCheck, ChevronDown, Bell, CheckCircle2, UserCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/lib/api";
-import { navFor, rolesOfUser, ROLE_LABEL } from "@/lib/permissions";
+import { mayUseNosConsole, navForRoles, rolesOfUser, ROLE_LABEL } from "@/lib/permissions";
 import { useAuth } from "@/components/auth-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,11 +34,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const user = session!.user;
   const userRoles = rolesOfUser(user);
-  // The account may have several assigned roles, but the sidebar represents
-  // the role selected for this session (`user.role`). Do not merge secondary
-  // roles here: an HR login must not inherit Operations, Transport, or
-  // Administration menus unless the user actually switches to that role.
-  const groups = navFor(user.role);
+  // Show the menus for every role assigned to the account. The server applies
+  // the same role set to each request, so an HR officer with a secondary HR
+  // role can reach HR & Payroll without granting any unassigned access.
+  const groups = navForRoles(userRoles).filter((group) => group.title !== "NOS Console" || mayUseNosConsole(user));
   const [collapsedGroups, setCollapsedGroups] = React.useState<string[]>(loadCollapsedSidebarGroups);
   const mainRef = React.useRef<HTMLElement>(null);
 
@@ -165,8 +164,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
 function TopBar({ onSignOut }: { onSignOut: () => void }) {
   const user = useAuth().session!.user;
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
+  const [profileOpen, setProfileOpen] = React.useState(false);
   const roles = rolesOfUser(user);
   const canSeeApprovals = roles.some((role) => ["hr", "finance", "super_admin", "nos_admin"].includes(role));
+  const canUseDayEnd = roles.some((role) => ["ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"].includes(role));
   const pendingLeaves = useQuery({ ...orpc.hr.leaveRequests.queryOptions({ input: { status: "pending", year: new Date().getFullYear() } }), enabled: canSeeApprovals, refetchInterval: 5_000, refetchOnWindowFocus: true });
   const payrollRuns = useQuery({ ...orpc.hr.payrollRuns.queryOptions(), enabled: canSeeApprovals, refetchInterval: 5_000, refetchOnWindowFocus: true });
   const pendingPayroll = (payrollRuns.data ?? []).filter((run) => run.status === "submitted");
@@ -210,10 +211,45 @@ function TopBar({ onSignOut }: { onSignOut: () => void }) {
           <ShieldCheck className="size-4" aria-hidden />
           Security
         </Link>
-        <Button variant="dark" size="sm" onClick={onSignOut}>
-          <LogOut aria-hidden />
-          Sign out
-        </Button>
+        {canUseDayEnd ? (
+          <Link
+            href="/ops/day-end"
+            className="inline-flex h-8 items-center rounded-md bg-brand px-2.5 text-[13px] font-medium text-white transition-colors hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60"
+          >
+            Day End
+          </Link>
+        ) : null}
+        <div className="relative">
+          <Button variant="dark" size="sm" onClick={() => setProfileOpen((open) => !open)} aria-expanded={profileOpen}>
+            <UserCircle2 aria-hidden />
+            Profile
+          </Button>
+          {profileOpen ? (
+            <div className="absolute right-0 top-11 z-40 w-52 rounded-lg border border-border bg-card p-2 text-foreground shadow-xl">
+              <div className="border-b border-border/60 px-2 py-2">
+                <p className="text-[12px] font-medium">{user.name}</p>
+                <p className="text-[11px] text-muted-foreground">{branchName || "NatEx account"}</p>
+              </div>
+              {canUseDayEnd ? (
+                <Link
+                  href="/ops/day-end"
+                  onClick={() => setProfileOpen(false)}
+                  className="mt-1 block rounded-md px-2 py-2 text-[13px] font-medium hover:bg-muted"
+                >
+                  Day End
+                </Link>
+              ) : null}
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] font-medium text-status-bad hover:bg-status-bad/10"
+              >
+                <LogOut className="size-4" aria-hidden />
+                Sign out
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
     </header>
   );

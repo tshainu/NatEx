@@ -18,6 +18,7 @@ export type SettingRow = Out<typeof client.settings.list>[number];
 export type TemplateRow = Out<typeof client.notifications.templates>[number];
 export type AuditRow = Out<typeof client.audit.list>["rows"][number];
 export type JobRow = Out<typeof client.monitor.jobs>["rows"][number];
+export type DatabaseBackupRow = Out<typeof client.databaseBackup.list>[number];
 export type SessionRow = Out<typeof client.identity.mySessions>[number];
 export type AuditFilter = Omit<NonNullable<Parameters<typeof client.audit.list>[0]>, "limit" | "offset">;
 export type JobFilter = Omit<NonNullable<Parameters<typeof client.monitor.jobs>[0]>, "limit" | "offset">;
@@ -91,6 +92,10 @@ export function useJobsPage(filter: JobFilter, page: number, pageSize: number) {
 
 export function useInvariantRuns() {
   return useQuery({ ...orpc.monitor.invariantRuns.queryOptions({ input: { limit: 30 } }), refetchInterval: 60_000 });
+}
+
+export function useDatabaseBackups() {
+  return useQuery({ ...orpc.databaseBackup.list.queryOptions(), refetchInterval: 30_000 });
 }
 
 export function useMerchantPortalUsers(merchantId: string | null, enabled: boolean) {

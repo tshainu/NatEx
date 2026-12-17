@@ -61,6 +61,25 @@ function isOperationsRole(scope: Pick<Principal, "role" | "roles">): boolean {
 export type ParcelRow = typeof parcel.$inferSelect;
 export type ParcelEventRow = typeof parcelEvent.$inferSelect;
 
+/**
+ * Merchant editing is limited to parcels originally booked by a merchant.
+ * The immutable genesis event distinguishes those bookings from parcels entered
+ * by a hub/counter operator for the same merchant.
+ */
+async function wasBookedByMerchant(parcelId: string): Promise<boolean> {
+  const [genesis] = await db
+    .select({ actorRole: parcelEvent.actorRole })
+    .from(parcelEvent)
+    .where(and(
+      eq(parcelEvent.parcelId, parcelId),
+      isNull(parcelEvent.fromStatus),
+      eq(parcelEvent.toStatus, "Booked"),
+    ))
+    .orderBy(asc(parcelEvent.ts))
+    .limit(1);
+  return genesis?.actorRole === "merchant";
+}
+
 // ---------------------------------------------------------------- tracking number minting
 
 /**
@@ -231,7 +250,7 @@ export interface ParcelDetail {
   commandable: ParcelStatus[];
   /** Explains why a sender-branch user may track this parcel but cannot mutate it. */
   readOnlyReason: string | null;
-  /** True only for a hub manager editing a parcel currently at that hub. */
+  /** True only for a merchant editing its own Booked parcel or operations editing before Bagged. */
   canEditAtOriginHub?: boolean;
 }
 
@@ -292,6 +311,9 @@ export async function getParcelDetail(
   }));
 
   const next = legalNext(row!.status as ParcelStatus);
+  const merchantBooked = scope.role === "merchant" && row!.status === "Booked"
+    ? await wasBookedByMerchant(row!.id)
+    : false;
   return {
     parcel: row!,
     timeline,
@@ -301,7 +323,8 @@ export async function getParcelDetail(
       : next.filter((to) => isGenericallyCommandable(row!.status as ParcelStatus, to, scope.roles)),
     readOnlyReason,
     canEditAtOriginHub:
-      (inOperationsScope || isUltimateAdmin) && row!.status === "AtOriginHub",
+      merchantBooked ||
+      ((inOperationsScope || isUltimateAdmin) && ["Booked", "PickedUp", "AtOriginHub"].includes(row!.status)),
   };
 }
 
@@ -328,18 +351,18 @@ export interface EditAtOriginHubInput {
 }
 
 /**
- * Edits booking details only while a parcel is physically at its origin hub.
- * The current hub manager may correct the consignment before bagging; AWB,
- * merchant, branch and status remain immutable here and all later states are
- * intentionally refused.
+ * A merchant may correct its own merchant-booked consignment only while it is
+ * still Booked. Operations may correct a booking before it is Bagged, while it
+ * remains within their authorized branch scope. AWB, merchant, branch and
+ * status remain immutable here and Bagged or later states are refused.
  */
 export async function editAtOriginHub(
   input: EditAtOriginHubInput,
   actor: Principal,
 ): Promise<ParcelRow> {
   const isUltimateAdmin = hasUltimateAdminRole(actor);
-  if (!isOperationsRole(actor) && !isUltimateAdmin) {
-    errors.forbidden("Only hub managers, Demo Admin, or NOS Admin may edit parcels at the origin hub.");
+  if (actor.role !== "merchant" && !isOperationsRole(actor) && !isUltimateAdmin) {
+    errors.forbidden("Only the owning merchant, hub managers, Demo Admin, or NOS Admin may edit parcels.");
   }
 
   const row = (await getParcelByAwb(input.awbOrId)) ?? (await getParcelById(input.awbOrId));
@@ -349,17 +372,29 @@ export async function editAtOriginHub(
   if (additionalAmountCents > 0 && (!additionalAmountReason || additionalAmountReason.length < 3)) errors.badRequest("A reason is required when an additional amount is entered.");
   if (!row) errors.notFound(`Parcel ${input.awbOrId}`);
   await assertReadable(row!, actor);
-  if (row!.status !== "AtOriginHub") {
-    errors.conflict("Only parcels at the origin hub can be edited.", {
+  const merchantEdit = actor.role === "merchant";
+  const editableStatuses = ["Booked", "PickedUp", "AtOriginHub"] as const;
+  const requiredStatus = merchantEdit ? "Booked" : row!.status;
+  if (row!.status !== requiredStatus) {
+    errors.conflict(merchantEdit ? "Only Booked parcels can be edited by the merchant." : "Only parcels before bagging can be edited.", {
       awb: row!.awb,
       currentStatus: row!.status,
     });
   }
-  const operationsBranches = isOperationsRole(actor)
+  if (!merchantEdit && !editableStatuses.includes(row!.status as (typeof editableStatuses)[number])) {
+    errors.conflict("Only parcels before bagging can be edited.", {
+      awb: row!.awb,
+      currentStatus: row!.status,
+    });
+  }
+  if (merchantEdit && !(await wasBookedByMerchant(row!.id))) {
+    errors.forbidden("A merchant may edit only parcels originally booked from its merchant account.");
+  }
+  const operationsBranches = !merchantEdit && isOperationsRole(actor)
     ? (await identityService.operationalBranchScope(actor)) ?? []
     : [];
-  if (!isUltimateAdmin && !operationsBranches.includes(row!.branchId)) {
-    errors.forbidden("A hub manager may edit only parcels currently assigned to their hub.");
+  if (!merchantEdit && !isUltimateAdmin && !operationsBranches.includes(row!.branchId)) {
+    errors.forbidden("An operations user may edit only parcels currently assigned to their authorized hub.");
   }
 
   const now = new Date();
@@ -386,7 +421,7 @@ export async function editAtOriginHub(
       destZoneId: input.destZoneId?.trim() || null,
       updatedAt: now,
     })
-    .where(and(eq(parcel.id, row!.id), eq(parcel.status, "AtOriginHub")))
+    .where(and(eq(parcel.id, row!.id), eq(parcel.status, requiredStatus)))
     .returning();
   if (!updated) {
     errors.conflict("Parcel changed state while it was being edited. Reopen it and try again.", {

@@ -81,6 +81,25 @@ export const auditLog = sqliteTable(
   (t) => [index("shared_audit_entity_idx").on(t.entity, t.entityId)],
 );
 
+/** Append-only record of complete database backup attempts. */
+export const databaseBackup = sqliteTable(
+  "shared_database_backup",
+  {
+    id: text("id").primaryKey(),
+    actorId: text("actor_id").notNull(),
+    filename: text("filename").notNull(),
+    status: text("status").notNull(),
+    sizeBytes: integer("size_bytes"),
+    gitCommit: text("git_commit").notNull(),
+    gitCommitDate: text("git_commit_date"),
+    error: text("error"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [index("shared_database_backup_created_idx").on(t.createdAt)],
+);
+
 /** Token bucket counters (Redis substitute — PROJECT.md §4 rate limiting). */
 export const rateLimit = sqliteTable("shared_rate_limit", {
   bucket: text("bucket").primaryKey(),

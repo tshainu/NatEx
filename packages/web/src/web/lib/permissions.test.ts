@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mayVisit, navFor, navForRoles, rolesOfUser } from "./permissions";
+import { mayUseNosConsole, mayVisit, navFor, navForRoles, rolesOfUser } from "./permissions";
 import type { Role } from "./session";
 
 function groupTitles(roles: readonly Role[]): string[] {
@@ -54,6 +54,25 @@ describe("department navigation", () => {
   test("ultimate admins can open the operations parcel page", () => {
     expect(mayVisit("super_admin", "/ops/parcels")).toBe(true);
     expect(mayVisit("nos_admin", "/ops/parcels")).toBe(true);
+  });
+
+  test("NOS Console is visible only to ultimate administrators", () => {
+    expect(groupTitles(["nos_admin"])).toContain("NOS Console");
+    expect(paths(["nos_admin"])).toEqual(expect.arrayContaining([
+      "/admin/audit",
+      "/admin/monitor",
+      "/admin/database",
+    ]));
+    expect(groupTitles(["admin"])).not.toContain("NOS Console");
+    expect(mayVisit("nos_admin", "/admin/database")).toBe(true);
+    expect(mayVisit("admin", "/admin/database")).toBe(false);
+  });
+
+  test("NOS Console identity rule admits Demo Admin and NOS Admin only", () => {
+    expect(mayUseNosConsole({ id: "usr_demo_admin", role: "super_admin" })).toBe(true);
+    expect(mayUseNosConsole({ id: "usr_other_super_admin", role: "super_admin" })).toBe(false);
+    expect(mayUseNosConsole({ id: "usr_nos_admin", role: "nos_admin" })).toBe(true);
+    expect(mayUseNosConsole({ id: "usr_regular_admin", role: "admin" })).toBe(false);
   });
 
   test("GOM sees the inbound, transfer, and runsheet operation screens", () => {

@@ -130,3 +130,18 @@ export function requireRole(...allowed: Role[]) {
     return next();
   }), { kind: "role", roles: allowed });
 }
+
+/** NOS Console is limited to the seeded Demo Admin identity and NOS Admin accounts. */
+export function requireNosConsoleAccess() {
+  const roles: readonly Role[] = ["super_admin", "nos_admin"];
+  return tag(base.middleware(async ({ context, next }) => {
+    const principal = (context as { principal?: Principal }).principal;
+    if (!principal) errors.unauthenticated();
+    if (principal!.userId !== "usr_demo_admin" && !principal!.roles.includes("nos_admin")) {
+      errors.forbidden("Only Demo Admin or NOS Admin may access the NOS Console.", {
+        requiredRoles: roles,
+      });
+    }
+    return next();
+  }), { kind: "role", roles });
+}

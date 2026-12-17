@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { AddressFields } from "@/components/natex/address-fields";
 import { MerchantAddressLabel } from "@/components/natex/merchant-address-label";
-import { districtFromAddress, EMPTY_ADDRESS, formatAddress, isCompleteAddress, type AddressParts } from "@/lib/address";
+import { addressPartsFromLegacy, EMPTY_ADDRESS, formatAddress, isCompleteAddress, type AddressParts } from "@/lib/address";
 import { useInvalidateParcels, useMerchantProfile, bulkChunk } from "@/queries/merchant";
 import { BulkUpload } from "./book-csv";
 
@@ -179,7 +179,10 @@ function SingleBooking({
   const weight = kgToGrams(form.weightKg, maxWeightGrams);
   const cod = rupeesToCents(form.cod);
   const declared = rupeesToCents(form.declared);
-  const originDistrict = districtFromAddress(sender?.address ?? "");
+  // Merchant addresses may be stored either in the current structured format
+  // or as older free-text addresses. Use the shared legacy parser so pricing
+  // still runs for valid older merchant addresses.
+  const originDistrict = addressPartsFromLegacy(sender?.address ?? "").district;
   const quoteWeight = "grams" in weight ? weight.grams : 1;
   const quoteDimensions = {
     lengthCm: form.lengthCm.trim() ? Number(form.lengthCm) : null,

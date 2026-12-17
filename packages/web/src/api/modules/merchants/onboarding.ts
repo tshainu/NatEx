@@ -22,12 +22,13 @@ export interface OnboardMerchantInput extends CreateMerchantInput {
   onboardedById?: string;
   rateCardId?: string | null;
   trackingBatchId?: string;
+  /** Optional at onboarding; Finance can add verified details later. */
   payoutDetails?: {
     beneficiaryName: string;
     bankName: string;
     branchName: string;
     accountNumber: string;
-  };
+  } | null;
   registrationRequestId?: string;
   portalUser?: {
     name: string;
@@ -71,6 +72,9 @@ async function createOnboardedMerchant(
   const trackingAllocation = input.trackingBatchId
     ? await assignAwbBatchToNewMerchant(input.trackingBatchId, created, actor, executor as DbTransaction)
     : null;
+  // Do not create an incomplete payout row. A merchant may be onboarded first
+  // and have bank details recorded later by Finance through the bank-details
+  // workflow. If supplied, the route schema has already validated all fields.
   if (input.payoutDetails) {
     await setMerchantPayout({
       merchantId: created.id,

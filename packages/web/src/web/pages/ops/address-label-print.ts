@@ -1,3 +1,5 @@
+import { normalizeAddressForDisplay } from "@/lib/address";
+
 export interface AddressLabelData {
   awb: string;
   recipientName: string;
@@ -36,7 +38,7 @@ function text(value: string | null | undefined, fallback = "-"): string {
 }
 
 function addressMarkup(value: string | null | undefined): string {
-  const trimmed = value?.trim();
+  const trimmed = normalizeAddressForDisplay(value);
   if (!trimmed) return "-";
   return trimmed
     .split(/\s*,\s*|\r?\n+/)
@@ -61,7 +63,7 @@ export function renderAddressLabel(data: AddressLabelData): string {
     * { box-sizing: border-box }
     html, body { width: 6in; height: 2.76in; margin: 0; padding: 0; background: #fff; color: #252525; font-family: Arial, Helvetica, sans-serif }
     body { overflow: hidden }
-    .label { width: 6in; height: 2.76in; min-height: 0; display: grid; grid-template-columns: 0.92in 5.08in; background: #fff; overflow: hidden }
+    .label { width: 6in; height: 2.76in; min-height: 0; margin-left: 30px; display: grid; grid-template-columns: 0.92in 5.08in; background: #fff; overflow: hidden }
     .logo-panel { width: 0.92in; height: 3in; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #fff; transform: scaleY(0.92); transform-origin: top left }
     .logo-panel img { display: block; width: 2.72in; height: auto; max-width: none; flex: 0 0 auto; transform: rotate(-90deg); transform-origin: center center }
     .document { width: 5.08in; height: 3in; min-height: 0; display: grid; grid-template-columns: 1.64fr 1fr; border: 1px solid #222; overflow: hidden; transform: scaleY(0.92); transform-origin: top left }

@@ -193,7 +193,7 @@ export function ParcelDrawer({
 
   const editValid = Boolean(
     parcel &&
-    parcel.status === "AtOriginHub" &&
+    (parcel.status === "Booked" || parcel.status === "PickedUp" || parcel.status === "AtOriginHub") &&
     Number.isFinite(Number(editForm.weightKg)) &&
     Number(editForm.weightKg) > 0 &&
     Number.isFinite(Number(editForm.declaredValue)) &&
@@ -318,6 +318,11 @@ export function ParcelDrawer({
                 <KeyValue label="COD to collect" mono>
                   {money(parcel.codAmountCents)}
                 </KeyValue>
+                <KeyValue label="Delivery charge" mono>
+                  {parcel.codIncludesDeliveryCharge
+                    ? `${money(parcel.deliveryChargeIncludedCents ?? 0)} · Collected`
+                    : "Not included · Not collected"}
+                </KeyValue>
                 <KeyValue label="Delivery attempts" mono>
                   {parcel.deliveryAttempts}
                 </KeyValue>
@@ -394,7 +399,7 @@ export function ParcelDrawer({
         }
         description={
           <span>
-            Update <span className="font-mono text-foreground">{parcel?.awb}</span> while it remains at Origin Hub.
+            Update <span className="font-mono text-foreground">{parcel?.awb}</span> until it is Bagged.
           </span>
         }
         className="w-[860px] max-w-[96vw]"
@@ -500,7 +505,9 @@ function CommandBar({
   pendingTo: string | null;
   onCommand: (to: string) => void;
 }) {
-  const visibleCommandable = commandable.filter((to) => to !== "Bagged");
+  // Destination-hub receipt is recorded through the inbound-bag workflow;
+  // keep the server transition available but do not expose a direct drawer action.
+  const visibleCommandable = commandable.filter((to) => to !== "Bagged" && to !== "AtDestHub");
 
   if (readOnlyReason) {
     return <p className="text-[12px] text-muted-foreground">{readOnlyReason}</p>;
