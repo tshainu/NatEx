@@ -49,6 +49,7 @@ const OPS: PortalConfig = {
     { label: "Sync conflicts", to: "/ops/sync-conflicts" },
     { label: "Attendance management", to: "/ops/attendance" },
     { label: "My Attendance", to: "/field/attendance" },
+    { label: "My Leave", to: "/field/leave" },
     { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
     { label: "Delivery SMS templates", to: "/ops/reports/delivery-sms-templates" },
   ],
