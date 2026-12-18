@@ -277,6 +277,28 @@ describe("HR and payroll database workflow", () => {
     }
   });
 
+  test("allows a new request while another overlapping request is still pending", async () => {
+    const annual = (await leave.listLeaveTypes()).find((item) => item.code === "ANNUAL")!;
+    const first = await leave.createLeaveRequest({
+      employeeId: employeeId!,
+      leaveTypeId: annual.id,
+      startsOn: "2026-07-22",
+      endsOn: "2026-07-22",
+      durationMode: "one_day",
+      reason: "Pending overlap regression one",
+    }, HR_ACTOR);
+    const second = await leave.createLeaveRequest({
+      employeeId: employeeId!,
+      leaveTypeId: annual.id,
+      startsOn: "2026-07-22",
+      endsOn: "2026-07-22",
+      durationMode: "one_day",
+      reason: "Pending overlap regression two",
+    }, HR_ACTOR);
+    expect(first.status).toBe("pending");
+    expect(second.status).toBe("pending");
+  });
+
   test("records explicit attendance states and keeps employee documents scoped to their owner", async () => {
     await hr.saveTimesheets([{
       employeeCode: employeeCode!,

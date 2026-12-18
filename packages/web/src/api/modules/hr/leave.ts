@@ -217,11 +217,11 @@ export async function createLeaveRequest(input: {
   }
   const overlapping = await db.select({ id: hrLeaveRequest.id }).from(hrLeaveRequest).where(and(
     eq(hrLeaveRequest.employeeId, input.employeeId),
-    inArray(hrLeaveRequest.status, ["pending", "approved"]),
+    eq(hrLeaveRequest.status, "approved"),
     lte(hrLeaveRequest.startsOn, input.endsOn),
     gte(hrLeaveRequest.endsOn, input.startsOn),
   )).limit(1);
-  if (overlapping.length) errors.conflict("This employee already has a pending or approved leave request overlapping these dates.");
+  if (overlapping.length) errors.conflict("This employee already has an approved leave request overlapping these dates.");
   if (type!.paid && type!.code !== "SHORT" && type!.code !== "HALF_DAY") {
     const balance = await leaveBalance(employee.id, type!.id, Number(input.startsOn.slice(0, 4)));
     if (requestedHalfDays > balance.availableHalfDays) errors.conflict(`Only ${balance.availableHalfDays / 2} days are available for ${type!.name}.`);
