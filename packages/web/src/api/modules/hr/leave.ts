@@ -182,7 +182,8 @@ export async function createLeaveRequest(input: {
   leaveTypeId: string;
   startsOn: string;
   endsOn: string;
-  halfDays: number;
+  durationMode?: "half_day" | "one_day";
+  halfDays?: number;
   reason: string;
 }, actor: Principal) {
   if (!isValidIsoDate(input.startsOn) || !isValidIsoDate(input.endsOn)) errors.badRequest("Leave dates must be real calendar dates in YYYY-MM-DD format.");
@@ -196,9 +197,13 @@ export async function createLeaveRequest(input: {
   if (!type) errors.notFound("Active leave type");
   if (input.startsOn > input.endsOn) errors.badRequest("Leave end date must be on or after the start date.");
   if (input.startsOn.slice(0, 4) !== input.endsOn.slice(0, 4)) errors.badRequest("Split leave requests at the calendar-year boundary so annual balances remain accurate.");
-  if (type!.code === "HALF_DAY" && input.halfDays !== 1) errors.badRequest("A half-day leave request must be one half-day unit.");
+  const requestedHalfDays = input.durationMode
+    ? daysInclusive(input.startsOn, input.endsOn) * (input.durationMode === "half_day" ? 1 : 2)
+    : input.halfDays ?? 0;
+  if (!requestedHalfDays) errors.badRequest("Leave duration is required.");
+  if (type!.code === "HALF_DAY" && requestedHalfDays !== 1) errors.badRequest("A half-day leave request must be one half-day unit on one date.");
   if (type!.code === "SHORT") {
-    if (input.halfDays !== 1 || input.startsOn !== input.endsOn) errors.badRequest("A short leave request must cover one half-day unit on one date.");
+    if (requestedHalfDays !== 1 || input.startsOn !== input.endsOn) errors.badRequest("A short leave request must cover one half-day unit on one date.");
     const monthStart = `${input.startsOn.slice(0, 7)}-01`;
     const monthEnd = `${input.startsOn.slice(0, 7)}-31`;
     const shortTypeRequests = await db.select({ halfDays: hrLeaveRequest.halfDays }).from(hrLeaveRequest).where(and(
@@ -207,7 +212,7 @@ export async function createLeaveRequest(input: {
     ));
     if (shortTypeRequests.reduce((sum, row) => sum + row.halfDays, 0) >= 2) errors.conflict("Only two short-leave units are permitted per employee each month.");
   }
-  if (!Number.isSafeInteger(input.halfDays) || input.halfDays < 1 || input.halfDays > daysInclusive(input.startsOn, input.endsOn) * 2) {
+  if (!Number.isSafeInteger(requestedHalfDays) || requestedHalfDays < 1 || requestedHalfDays > daysInclusive(input.startsOn, input.endsOn) * 2) {
     errors.badRequest("Leave duration must be a positive number of half-days no longer than the date range.");
   }
   const overlapping = await db.select({ id: hrLeaveRequest.id }).from(hrLeaveRequest).where(and(
@@ -219,7 +224,7 @@ export async function createLeaveRequest(input: {
   if (overlapping.length) errors.conflict("This employee already has a pending or approved leave request overlapping these dates.");
   if (type!.paid && type!.code !== "SHORT" && type!.code !== "HALF_DAY") {
     const balance = await leaveBalance(employee.id, type!.id, Number(input.startsOn.slice(0, 4)));
-    if (input.halfDays > balance.availableHalfDays) errors.conflict(`Only ${balance.availableHalfDays / 2} days are available for ${type!.name}.`);
+    if (requestedHalfDays > balance.availableHalfDays) errors.conflict(`Only ${balance.availableHalfDays / 2} days are available for ${type!.name}.`);
   }
   const [row] = await db.insert(hrLeaveRequest).values({
     id: prefixedId("hlr"),
@@ -227,7 +232,7 @@ export async function createLeaveRequest(input: {
     leaveTypeId: input.leaveTypeId,
     startsOn: input.startsOn,
     endsOn: input.endsOn,
-    halfDays: input.halfDays,
+    halfDays: requestedHalfDays,
     reason: input.reason.trim(),
     status: "pending",
     createdBy: actor.userId,

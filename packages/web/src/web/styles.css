@@ -238,13 +238,13 @@
 
 @media print {
   @page natex-merchant-label {
-    size: 80mm auto;
-    margin: 1.9mm;
+    size: 70mm auto;
+    margin: 0;
   }
 
   body[data-natex-label-print="true"] {
     page: natex-merchant-label;
-    width: 80mm !important;
+    width: 70mm !important;
     min-width: 0 !important;
     height: auto !important;
     min-height: 0 !important;
@@ -267,8 +267,8 @@
     top: 0 !important;
     left: 0 !important;
     display: block !important;
-    width: 76.2mm !important;
-    max-width: 76.2mm !important;
+    width: 70mm !important;
+    max-width: 70mm !important;
     box-sizing: border-box !important;
     margin: 0 !important;
     padding: 2mm !important;

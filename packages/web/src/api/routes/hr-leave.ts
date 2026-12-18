@@ -41,9 +41,10 @@ export const createLeaveRequest = hrProc.input(z.object({
   leaveTypeId: z.string().min(1),
   startsOn: isoDay,
   endsOn: isoDay,
-  halfDays: z.number().int().min(1).max(730),
+  durationMode: z.enum(["half_day", "one_day"]).optional(),
+  halfDays: z.number().int().min(1).max(730).optional(),
   reason: z.string().trim().min(3).max(500),
-})).handler(({ input, context }) => mutate(context, input, {
+}).refine((input) => input.durationMode || input.halfDays !== undefined, "Select a leave duration.")).handler(({ input, context }) => mutate(context, input, {
   route: "hr.createLeaveRequest",
   entity: "hr_leave_request",
   entityId: (row) => (row as { id: string }).id,

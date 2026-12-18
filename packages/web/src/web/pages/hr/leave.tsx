@@ -17,7 +17,7 @@ export default function HrLeave() {
   const [leaveTypeId, setLeaveTypeId] = React.useState("");
   const [startsOn, setStartsOn] = React.useState(todayInColombo());
   const [endsOn, setEndsOn] = React.useState(todayInColombo());
-  const [halfDays, setHalfDays] = React.useState("2");
+  const [durationMode, setDurationMode] = React.useState<"half_day" | "one_day">("one_day");
   const [reason, setReason] = React.useState("");
   const [adjustEmployeeId, setAdjustEmployeeId] = React.useState("");
   const [adjustTypeId, setAdjustTypeId] = React.useState("");
@@ -69,13 +69,13 @@ export default function HrLeave() {
       {error ? <ErrorNote>{apiMessage(error, "Leave data could not be loaded or saved.")}</ErrorNote> : null}
       <HrNavigation />
       <div className="grid gap-4">
-        <Card title="Record leave" description="Requests use half-day units. Paid leave checks the employee's available balance before approval.">
-          <form className="grid gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); create.mutate({ employeeId, leaveTypeId, startsOn, endsOn, halfDays: Number(halfDays), reason }); }}>
+        <Card title="Record leave" description="Choose whether leave is a half day or one full day on each selected date. Paid leave checks the employee's available balance before approval.">
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); create.mutate({ employeeId, leaveTypeId, startsOn, endsOn, durationMode, reason }); }}>
             <Field label="Employee"><select required className={HR_CONTROL_CLASS} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}><option value="">Select employee</option>{activeEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.employeeCode} · {employee.fullName}</option>)}</select></Field>
             <Field label="Leave type"><select required className={HR_CONTROL_CLASS} value={leaveTypeId} onChange={(e) => setLeaveTypeId(e.target.value)}><option value="">Select leave type</option>{activeTypes.map((type) => <option key={type.id} value={type.id}>{type.name} · {type.paid ? "paid" : "unpaid"}</option>)}</select></Field>
             <Field label="Start date"><Input required type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></Field>
             <Field label="End date"><Input required type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} /></Field>
-            <Field label="Duration (half-day units)" hint="Enter 1 for a half-day, 2 for one full day."><Input type="number" required min="1" max="730" step="1" value={halfDays} onChange={(e) => setHalfDays(e.target.value)} /></Field>
+            <Field label="Leave duration" hint="This choice applies to each date between the start and end dates."><div className="grid gap-2 sm:grid-cols-2"><label className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="radio" name="leave-duration" value="half_day" checked={durationMode === "half_day"} onChange={() => setDurationMode("half_day")} />Half day</label><label className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="radio" name="leave-duration" value="one_day" checked={durationMode === "one_day"} onChange={() => setDurationMode("one_day")} />One day</label></div></Field>
             <Field label="Reason"><Input required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <div className="md:col-span-2"><Button type="submit" pending={create.isPending}>Create leave request</Button></div>
           </form>
