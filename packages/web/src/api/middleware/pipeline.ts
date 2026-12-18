@@ -38,6 +38,8 @@ export const authedProc = publicProc.use(withAuth);
 export const mfaProc = publicProc.use(withAuthAllowingPendingMfa);
 
 export const riderProc = authedProc.use(requireRole("rider"));
+/** Personal attendance is available to field staff and operational staff with an HR record. */
+export const attendanceSelfProc = authedProc.use(requireRole("rider", "transport", "regional_manager", "ops", "gom"));
 export const opsProc = authedProc.use(requireRole("ops", "regional_manager", "admin", "gom", "super_admin", "nos_admin"));
 export const attendanceEntryProc = authedProc.use(requireRole("hr", "ops", "gom", "super_admin", "nos_admin"));
 export const financeProc = authedProc.use(requireRole("finance", "admin", "gom"));

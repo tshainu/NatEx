@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { attendanceEntryProc, hrProc, hrReadProc, mutate, opsProc, riderProc } from "../middleware/pipeline";
+import { attendanceEntryProc, attendanceSelfProc, hrProc, hrReadProc, mutate, opsProc, riderProc } from "../middleware/pipeline";
 import * as attendance from "../modules/hr/attendance";
 import * as leave from "../modules/hr/leave";
 import * as hr from "../modules/hr/service";
@@ -12,8 +12,8 @@ const clockLocation = z.object({ capturedAt: z.string().datetime(), latitude: z.
 const manualAttendance = z.object({ employeeId: z.string().min(1), workDate: isoDay, clockInAt: time, clockOutAt: time, attendanceStatus: z.enum(["present", "absent", "leave", "off_duty"]), overtimeEligible: z.boolean().optional(), note: z.string().trim().max(500).nullish() });
 const leaveInput = z.object({ employeeId: z.string().min(1), leaveTypeId: z.string().min(1), startsOn: isoDay, endsOn: isoDay, halfDays: z.number().int().min(1).max(62), reason: z.string().trim().min(3).max(500) });
 
-export const clockStatus = riderProc.input(z.object({ workDate: isoDay.optional() }).default({})).handler(({ input, context }) => attendance.clockStatus(context.principal, input.workDate));
-export const clockIn = riderProc.input(z.object({ location: clockLocation.optional() }).default({})).handler(({ context, input }) => mutate(context, input, { route: "hr.clockIn", entity: "hr_timesheet", entityId: () => `${context.principal.userId}:${new Date().toISOString().slice(0, 10)}`, action: "hr.clocked_in" }, async () => {
+export const clockStatus = attendanceSelfProc.input(z.object({ workDate: isoDay.optional() }).default({})).handler(({ input, context }) => attendance.clockStatus(context.principal, input.workDate));
+export const clockIn = attendanceSelfProc.input(z.object({ location: clockLocation.optional() }).default({})).handler(({ context, input }) => mutate(context, input, { route: "hr.clockIn", entity: "hr_timesheet", entityId: () => `${context.principal.userId}:${new Date().toISOString().slice(0, 10)}`, action: "hr.clocked_in" }, async () => {
   const row = await attendance.clockIn(context.principal);
   // GPS is supplementary. It must never make a successful attendance action
   // look failed or prevent a later clock-in session.
@@ -23,7 +23,7 @@ export const clockIn = riderProc.input(z.object({ location: clockLocation.option
   } catch { /* route tracking can recover on the next sync */ }
   return row;
 }));
-export const clockOut = riderProc.input(z.object({ location: clockLocation.optional() }).default({})).handler(({ context, input }) => mutate(context, input, { route: "hr.clockOut", entity: "hr_timesheet", entityId: () => `${context.principal.userId}:${new Date().toISOString().slice(0, 10)}`, action: "hr.clocked_out" }, async () => {
+export const clockOut = attendanceSelfProc.input(z.object({ location: clockLocation.optional() }).default({})).handler(({ context, input }) => mutate(context, input, { route: "hr.clockOut", entity: "hr_timesheet", entityId: () => `${context.principal.userId}:${new Date().toISOString().slice(0, 10)}`, action: "hr.clocked_out" }, async () => {
   const row = await attendance.clockOut(context.principal);
   try {
     if (input.location) await gps.appendPoints(context.principal, [{ ...input.location, clientPointId: `clock-out:${context.principal.userId}:${input.location.capturedAt}` }]);

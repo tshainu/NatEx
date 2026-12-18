@@ -48,6 +48,7 @@ const OPS: PortalConfig = {
     // opsProc routes and a transport clerk is refused them server-side.
     { label: "Sync conflicts", to: "/ops/sync-conflicts" },
     { label: "Attendance management", to: "/ops/attendance" },
+    { label: "My Attendance", to: "/field/attendance" },
     { label: "Daily delivery summary", to: "/ops/reports/delivery-summary" },
     { label: "Delivery SMS templates", to: "/ops/reports/delivery-sms-templates" },
   ],
@@ -342,7 +343,7 @@ export function mayVisit(role: Role, path: string): boolean {
     );
   }
   if (path.startsWith("/merchant")) return role === "merchant";
-  if (path.startsWith("/field")) return role === "rider" || role === "transport";
+  if (path.startsWith("/field")) return ["rider", "transport", "regional_manager", "ops", "gom"].includes(role);
   return true;
 }
 

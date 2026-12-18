@@ -82,6 +82,7 @@ import MerchantTracking from "./pages/merchant/tracking";
 import MerchantNdr from "./pages/merchant/ndr";
 import MerchantFinance from "./pages/merchant/finance";
 import FieldHome from "./pages/field/index";
+import FieldAttendance from "./pages/field/attendance";
 
 /**
  * Routing. Every authenticated screen lives inside <Shell>; sign-in and parcel
@@ -475,6 +476,9 @@ function Routes() {
       {/* Field staff — the real work happens in the mobile app */}
       <Portal path="/field">
         <FieldHome />
+      </Portal>
+      <Portal path="/field/attendance">
+        <FieldAttendance />
       </Portal>
 
       <Route>
