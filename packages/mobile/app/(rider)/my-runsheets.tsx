@@ -27,7 +27,7 @@ export default function MyRunSheetsScreen() {
     {runs.isSuccess && runs.data.length === 0 ? <Empty title="No run sheets assigned" detail="Your hub will add a run sheet here when a delivery route is assigned to you." /> : null}
     <Section>{(runs.data ?? []).map((run) => <Card key={run.id} onPress={() => router.push(`/(rider)/my-runsheet/${run.id}`)} accessibilityLabel={`Open run sheet ${run.code}`}>
       <ViewRow><ViewFlex><Label color={run.status === "dispatched" ? colors.primary : colors.mutedForeground}>{run.status === "dispatched" ? "READY FOR DELIVERY" : "DRAFT"}</Label><Title>{run.runDate}</Title><Small>{run.hubId}</Small></ViewFlex><LifecyclePill status={run.status} /></ViewRow>
-      <ViewRow><Badge>{plural(run.plannedCount, "parcel")}</Badge><Badge>{`${money(run.codExpectedCents)} COD`}</Badge><Small>{run.createdByName ?? "Hub-assigned"}</Small></ViewRow>
+      <ViewRow><Badge>{plural(run.plannedCount, "parcel")}</Badge><Badge>{`${money(run.codExpectedCents)} COD`}</Badge><Badge>{`${money(run.freightExpectedCents)} delivery due`}</Badge><Small>{run.createdByName ?? "Hub-assigned"}</Small></ViewRow>
     </Card>)}</Section>
   </Screen>;
 }

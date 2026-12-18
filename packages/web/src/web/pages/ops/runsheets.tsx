@@ -612,14 +612,17 @@ function RunsheetDrawer({
             </KeyValue>
           </KeyValueGrid>
 
-          <section className="grid grid-cols-3 gap-2 rounded-md border p-3">
-            <CashCell label="COD expected" cents={data.cash.expectedCents} />
-            <CashCell label="Collected" cents={data.cash.collectedCents} />
-            <CashCell
-              label="Outstanding"
-              cents={data.cash.outstandingCents}
-              tone={data.cash.outstandingCents > 0 && sheet.status === "closed" ? "bad" : undefined}
-            />
+          <section className="space-y-3 rounded-md border p-3">
+            <div className="grid grid-cols-3 gap-2">
+              <CashCell label="COD expected" cents={data.cash.expectedCents} />
+              <CashCell label="COD collected" cents={data.cash.collectedCents} />
+              <CashCell label="COD outstanding" cents={data.cash.outstandingCents} tone={data.cash.outstandingCents > 0 && sheet.status === "closed" ? "bad" : undefined} />
+            </div>
+            <div className="grid grid-cols-3 gap-2 border-t pt-3">
+              <CashCell label="Delivery charge due" cents={data.freightCash.expectedCents} />
+              <CashCell label="Delivery collected" cents={data.freightCash.collectedCents} />
+              <CashCell label="Delivery outstanding" cents={data.freightCash.outstandingCents} tone={data.freightCash.outstandingCents > 0 && sheet.status === "closed" ? "bad" : undefined} />
+            </div>
           </section>
 
           <section className="space-y-1.5">
@@ -1052,7 +1055,8 @@ function StopLine({ stop, removable, onRemove, returnable, onReturn }: { stop: S
           {stop.consigneeName} · {stop.destAddress}
         </p>
         <p className="text-[11px] text-muted-foreground">
-          {stop.codAmountCents > 0 ? `COD ${money(stop.codAmountCents)}` : "Prepaid"}
+          {stop.codAmountCents > 0 ? `COD ${money(stop.codAmountCents)}` : stop.freightAmountCents > 0 ? `Delivery charge due ${money(stop.freightAmountCents)}` : "Prepaid"}
+          {stop.codAmountCents > 0 && stop.freightAmountCents > 0 ? ` · Delivery charge due ${money(stop.freightAmountCents)}` : ""}
           {stop.podPolicy ? ` · POD ${stop.podPolicy}` : ""}
         </p>
       </div>

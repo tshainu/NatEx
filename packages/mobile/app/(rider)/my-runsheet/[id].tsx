@@ -20,6 +20,8 @@ type ReorderItem = {
   consigneeName: string;
   seq: number;
   destAddress: string;
+  codAmountCents: number;
+  freightAmountCents: number;
 };
 
 export default function MyRunSheetDetailScreen() {
@@ -86,7 +88,7 @@ export default function MyRunSheetDetailScreen() {
       scrollEnabled={false}
       activationDistance={8}
       onDragEnd={({ data }) => { setOrderedItems(data); setOrderChanged(true); }}
-      renderItem={({ item, drag, isActive }: RenderItemParams<ReorderItem>) => <Card onPress={canAct ? () => router.push(`/(rider)/stop/${item.awb}`) : undefined} onLongPress={canAct && item.state === "pending" ? drag : undefined} accessibilityLabel={`Open ${item.awb}`} style={isActive ? { borderColor: colors.primary, borderWidth: 2 } : undefined}><ViewRow><View style={styles.flex}><Title>{item.consigneeName}</Title><Small>{item.seq}. {item.awb}</Small><Small>{item.destAddress}</Small></View><View style={styles.right}><Badge tone={item.state === "delivered" ? "good" : item.state === "failed" ? "warn" : "muted"}>{item.state}</Badge>{canAct && item.state === "pending" ? <Small color={colors.primary}>Hold and drag</Small> : null}</View></ViewRow>{canAct ? <Small color={colors.primary}>Open delivery task</Small> : null}</Card>}
+      renderItem={({ item, drag, isActive }: RenderItemParams<ReorderItem>) => <Card onPress={canAct ? () => router.push(`/(rider)/stop/${item.awb}`) : undefined} onLongPress={canAct && item.state === "pending" ? drag : undefined} accessibilityLabel={`Open ${item.awb}`} style={isActive ? { borderColor: colors.primary, borderWidth: 2 } : undefined}><ViewRow><View style={styles.flex}><Title>{item.consigneeName}</Title><Small>{item.seq}. {item.awb}</Small><Small>{item.destAddress}</Small><Small color={item.freightAmountCents > 0 ? colors.statusWarn : colors.mutedForeground}>{item.codAmountCents > 0 ? `COD ${money(item.codAmountCents)}` : item.freightAmountCents > 0 ? `Delivery charge due ${money(item.freightAmountCents)}` : "Prepaid"}{item.codAmountCents > 0 && item.freightAmountCents > 0 ? ` · Delivery charge due ${money(item.freightAmountCents)}` : ""}</Small></View><View style={styles.right}><Badge tone={item.state === "delivered" ? "good" : item.state === "failed" ? "warn" : "muted"}>{item.state}</Badge>{canAct && item.state === "pending" ? <Small color={colors.primary}>Hold and drag</Small> : null}</View></ViewRow>{canAct ? <Small color={colors.primary}>Open delivery task</Small> : null}</Card>}
     />}</Section>
   </Screen>;
 }
