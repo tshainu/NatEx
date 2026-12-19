@@ -20,10 +20,9 @@ module.exports = ({ config = {} } = {}) => {
         ...expo.android,
         softwareKeyboardLayoutMode: "pan",
       },
-      plugins: [
+        plugins: [
         ...(expo.plugins ?? []),
         "@react-native-community/datetimepicker",
-        ["expo-location", { locationAlwaysAndWhenInUsePermission: "NatEx records your route while you are clocked in, including when the app is in the background.", isAndroidBackgroundLocationEnabled: true, isIosBackgroundLocationEnabled: true }],
       ],
       extra: { ...expo.extra, appVariant: "field" },
     };

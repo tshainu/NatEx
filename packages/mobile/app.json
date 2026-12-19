@@ -3,14 +3,14 @@
     "name": "NX Official",
     "slug": "nx",
     "owner": "ax33s-team",
-    "version": "1.0.11",
+    "version": "1.0.12",
     "scheme": "runable-natex-pshh6q6",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/nx-official-icon.png",
     "android": {
       "package": "com.natex.rider",
-      "versionCode": 16,
+      "versionCode": 17,
       "adaptiveIcon": {
         "foregroundImage": "./assets/nx-official-icon.png",
         "backgroundColor": "#0758F4"
@@ -38,14 +38,7 @@
       "expo-router",
       "expo-secure-store",
       "expo-font",
-      [
-        "expo-location",
-        {
-          "locationAlwaysAndWhenInUsePermission": "NatEx uses your location to record clock-in and clock-out attendance and operational custody events.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isIosBackgroundLocationEnabled": true
-        }
-      ],
+      "expo-notifications",
       "react-native-maps",
       [
         "expo-image-picker",

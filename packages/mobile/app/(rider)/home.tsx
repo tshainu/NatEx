@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -31,12 +31,8 @@ export default function RiderTodayScreen() {
   const today = useQuery(orpc.collection.riderToday.queryOptions({ input: {} }));
   const runQuery = useRiderRun();
   const run = runQuery.data?.run;
-  const todayDate = colomboToday();
-  const gpsToday = useQuery({ ...orpc.riderGps.own.queryOptions({ input: { workDate: todayDate } }), refetchInterval: 15_000 });
   const week = recentDays(7);
-  const gpsWeek = useQueries({
-    queries: week.map((workDate) => orpc.riderGps.own.queryOptions({ input: { workDate } })),
-  });
+  const rides = useQuery({ ...orpc.riderOperations.openRideOwn.queryOptions({ input: { from: week[0], to: week[6] } }), retry: false });
   const performance = useQuery({
     ...orpc.deliveryPerformance.riderDailyPerformance.queryOptions({
       input: { fromDate: week[0], toDate: week[6], riderId: user?.id },
@@ -53,17 +49,19 @@ export default function RiderTodayScreen() {
   const assigned = week.map((day) => rowsByDate.get(day)?.assignedCount ?? (day === week[6] ? todayRun.length : 0));
   const delivered = week.map((day) => rowsByDate.get(day)?.deliveredByCutoff ?? (day === week[6] ? todayDelivered : 0));
   const failed = week.map((day) => (day === week[6] ? todayFailed : 0));
-  const dailyKm = gpsWeek.map((query) => (query.data?.day?.distanceMeters ?? 0) / 1000);
+  const dailyKm = week.map((day) => (rides.data ?? [])
+    .filter((ride) => new Date(ride.startedAt).toISOString().slice(0, 10) === day)
+    .reduce((sum, ride) => sum + ride.distanceMeters, 0) / 1000);
+  const todayKm = dailyKm[6] ?? 0;
   const refresh = () => {
     void today.refetch();
     void runQuery.refetch();
-    void gpsToday.refetch();
+    void rides.refetch();
     void performance.refetch();
-    gpsWeek.forEach((query) => void query.refetch());
   };
 
   return (
-      <Screen inTabs refreshing={today.isRefetching || gpsToday.isRefetching} onRefresh={refresh}>
+      <Screen inTabs refreshing={today.isRefetching || rides.isRefetching} onRefresh={refresh}>
       <ScreenHeader title="Home" subtitle={`${user?.name ?? "Rider"} · ${today.data ? date(today.data.pickupDate) : "Today"}`} />
 
       <HeroPanel
@@ -77,7 +75,7 @@ export default function RiderTodayScreen() {
       <Section style={styles.kpiStrip}>
         <Kpi label="DELIVERED · TODAY" value={runQuery.isSuccess ? String(todayDelivered) : "—"} icon="checkmark-circle-outline" color={colors.statusGood} />
         <Kpi label="PENDING · TODAY" value={runQuery.isSuccess ? String(todayPending) : "—"} icon="time-outline" color={colors.statusWarn} />
-        <Kpi label="TRIP · TODAY" value={gpsToday.isSuccess ? `${((gpsToday.data?.day?.distanceMeters ?? 0) / 1000).toFixed(2)} km` : "—"} icon="navigate-outline" color={colors.statusMoving} onPress={() => router.push("/(rider)/route")} />
+        <Kpi label="RIDE · TODAY" value={rides.isSuccess ? `${todayKm.toFixed(2)} km` : "—"} icon="speedometer-outline" color={colors.statusMoving} onPress={() => router.push("/(rider)/route")} />
       </Section>
 
       <Panel>
@@ -108,7 +106,7 @@ export default function RiderTodayScreen() {
           </View>
           <Mono color={colors.statusMoving}>{dailyKm.reduce((sum, value) => sum + value, 0).toFixed(1)} km</Mono>
         </View>
-        <LineChart series={[{ label: "Kilometres", values: dailyKm, color: colors.statusMoving }]} empty="No accepted GPS points this week." />
+          <LineChart series={[{ label: "Kilometres", values: dailyKm, color: colors.statusMoving }]} empty="No recorded odometer distance this week." />
       </Panel>
 
       {today.isError ? (

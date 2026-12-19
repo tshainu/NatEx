@@ -10,7 +10,7 @@ import { prefixedId } from "../../shared/ulid";
 import { operationsBranchScope } from "../identity/service";
 import { gpsPointIsValid, gpsSegmentIsValid, haversineMeters as gpsHaversineMeters } from "../rider-gps/service";
 
-const ACTIVE_RUN_STATUSES = ["draft", "dispatched"] as const;
+const ACTIVE_RUN_STATUSES = ["dispatched"] as const;
 const RIDE_TYPES = ["runsheet", "delivery_without_runsheet", "marketing", "merchant_visit", "office_purpose", "other"] as const;
 export type OpenRideType = typeof RIDE_TYPES[number];
 

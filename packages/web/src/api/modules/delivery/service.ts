@@ -315,7 +315,7 @@ export async function myRunsheet(
       and(
         eq(runsheet.riderId, scope.userId),
         eq(runsheet.runDate, date),
-        inArray(runsheet.status, ["draft", "dispatched"]),
+        eq(runsheet.status, "dispatched"),
       ),
     )
     .orderBy(desc(runsheet.createdAt))
@@ -3015,7 +3015,7 @@ export async function runsheetAssignment(scope: Principal, runDate?: string) {
       and(
         eq(runsheet.riderId, scope.userId),
         eq(runsheet.runDate, date),
-        inArray(runsheet.status, ["draft", "dispatched"]),
+        eq(runsheet.status, "dispatched"),
       ),
     )
     .orderBy(desc(runsheet.createdAt))

@@ -30,7 +30,7 @@ export default function OpenRideScreen() {
   const current = useQuery(orpc.riderOperations.openRideCurrent.queryOptions({ input: {} }));
   const active = current.data ?? null;
   const runsheets = useQuery(orpc.delivery.runsheetList.queryOptions({
-    input: { status: ["draft", "dispatched"], runDate: colomboToday(), limit: 100 },
+    input: { status: ["dispatched"], runDate: colomboToday(), limit: 100 },
     enabled: startPicker || Boolean(active),
   }));
 
@@ -97,7 +97,7 @@ export default function OpenRideScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Open trip" subtitle="Record distance from the vehicle odometer" />
+      <ScreenHeader title="Start Ride" subtitle="Record distance from the vehicle odometer" />
       {error ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{error}</Body></Panel> : null}
       {current.isError ? <Panel><Body>Could not load the trip status. Pull to refresh and try again.</Body></Panel> : null}
 
@@ -111,7 +111,8 @@ export default function OpenRideScreen() {
         <View style={styles.tripState}>
           <Label color={colors.primary}>RUNNING</Label>
           <Title color={colors.statusGood} style={styles.kilometres}>{selectedRunsheets.length ? selectedRunsheets.map((r) => r.code).join(", ") : (active.runsheetIds?.length ? active.runsheetIds.join(", ") : "OPEN RIDER")}</Title>
-          <Small>Start meter {(active.startOdometerMeters ?? 0) / 1000} km · GPS distance is not used</Small>
+          <Small>Start meter {active.startOdometerMeters == null ? "—" : `${active.startOdometerMeters / 1000} km`}</Small>
+          <Small>Reason: {active.reason ?? "Runsheet delivery"}</Small>
           <Input label="End meter reading (km)" value={endMeter} onChangeText={setEndMeter} placeholder="e.g. 12541.2" keyboardType="decimal-pad" />
           {previewKm != null ? <Panel style={{ borderColor: colors.primary }}><Body>Calculated distance</Body><Title color={colors.primary}>{previewKm.toFixed(1)} km</Title><Small>End meter minus start meter</Small></Panel> : null}
           <Button title="End Trip" loading={end.isPending} disabled={!endMeter.trim() || !Number.isFinite(endValue) || endValue < 0} onPress={() => end.mutate()} style={styles.primaryButton} />
@@ -140,7 +141,7 @@ export default function OpenRideScreen() {
       <Modal visible={reasonPicker} transparent animationType="slide" onRequestClose={() => setReasonPicker(false)}>
         <Pressable style={styles.backdrop} onPress={() => setReasonPicker(false)}>
           <View style={[styles.sheet, { backgroundColor: colors.card }]}>
-            <Title>Select Open rider reason</Title>
+            <Title>Select Start Ride reason</Title>
             {OPEN_RIDE_REASONS.map((option) => <Pressable key={option} onPress={() => { setReason(option); setReasonPicker(false); }} style={styles.reasonOption}><Body>{option}</Body></Pressable>)}
           </View>
         </Pressable>

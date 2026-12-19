@@ -28,12 +28,9 @@ import { prefixedId } from "../../shared/ulid";
  * answerable from the database alone.
  *
  * KNOWN DEVIATION: no WhatsApp Business account and no FCM/APNs project exist
- * in this environment. The WhatsApp and Push senders are therefore real
- * functions guarded by real configuration checks that currently fail closed:
- * each logs a `skipped` row naming the missing environment variable and the
- * ladder falls through to SMS. Nothing is faked as sent. Configure
- * WHATSAPP_API_URL + WHATSAPP_TOKEN or EXPO_PUSH_URL and the same code path
- * starts delivering without an edit.
+ * in this environment. WhatsApp remains guarded by its configuration check;
+ * Push uses EXPO_PUSH_URL when configured and otherwise the official Expo push
+ * endpoint. Nothing is faked as sent.
  */
 
 export type TemplateRow = typeof notifyTemplate.$inferSelect;
@@ -492,16 +489,22 @@ async function sendPush(
   title: string,
   body: string,
 ): Promise<ChannelResult> {
-  const url = process.env.EXPO_PUSH_URL;
+  const url = process.env.EXPO_PUSH_URL ?? "https://exp.host/--/api/v2/push/send";
   if (!pushToken) {
     return { state: "skipped", reason: "No push token registered for this recipient." };
   }
-  if (!url) return { state: "skipped", reason: "Push not configured (EXPO_PUSH_URL unset)." };
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: pushToken, title, body }),
+      body: JSON.stringify({
+        to: pushToken,
+        title,
+        body,
+        sound: "default",
+        priority: "high",
+        channelId: "rider-pickups",
+      }),
       signal: AbortSignal.timeout(10_000),
     });
     const raw = await res.text();

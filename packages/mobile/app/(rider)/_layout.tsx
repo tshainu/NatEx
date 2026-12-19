@@ -6,11 +6,9 @@ import { AnimatedWaveTabBar } from "../../components/natex/animated-wave-tab-bar
 import { useColors } from "../../hooks/use-colors";
 import { useOutboxDriver, useReasonCodes, useRiderRun } from "../../hooks/use-rider-run";
 import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { orpc } from "../../lib/api";
-import { flushRiderGps, startRiderGps, stopRiderGps } from "../../lib/rider-gps";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
 import { useAuth } from "../../lib/auth";
+import { registerRiderPushNotifications } from "../../lib/push-notifications";
 
 /**
  * §7 plumbing that must run on EVERY rider screen, not just the run list: a
@@ -28,24 +26,11 @@ function OutboxDriver() {
   return null;
 }
 
-function GpsDriver() {
-  const { role } = useAuth();
-  const status = useQuery({ ...orpc.hr.clockStatus.queryOptions({ input: {} }), enabled: role === "rider", refetchInterval: 30_000 });
-  // The daily timesheet is an aggregate and may contain the previous closed
-  // session. The session list is authoritative when the rider clocks in/out
-  // repeatedly during the same day.
-  const clockedIn = Boolean(status.data?.openSession);
-  const trackingRequired = clockedIn;
+function PushRegistration() {
+  const { role, session } = useAuth();
   useEffect(() => {
-    if (!trackingRequired) {
-      void (async () => { await flushRiderGps(status.data?.workDate); await stopRiderGps(); })();
-      return;
-    }
-    // Do not interrupt the rider with a modal alert from the global layout.
-    void startRiderGps();
-    const timer = setInterval(() => { void flushRiderGps(status.data?.workDate); }, 30_000);
-    return () => clearInterval(timer);
-  }, [clockedIn, trackingRequired, status.data?.workDate]);
+    if (role === "rider" && session?.user.id) void registerRiderPushNotifications();
+  }, [role, session?.user.id]);
   return null;
 }
 
@@ -63,7 +48,7 @@ export default function RiderLayout() {
     <RoleGate allow={["rider", "transport"]}>
       <RiderDrawerProvider>
       <OutboxDriver />
-      <GpsDriver />
+      <PushRegistration />
       <Tabs
         initialRouteName="home"
         screenOptions={{

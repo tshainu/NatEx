@@ -15,7 +15,7 @@ export default function MyRunSheetsScreen() {
   const colors = useColors();
   const { user } = useAuth();
   const runs = useQuery({
-    ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 100, riderId: user?.id, status: ["draft", "dispatched"] } }),
+    ...orpc.delivery.runsheetList.queryOptions({ input: { limit: 100, riderId: user?.id, status: ["dispatched"] } }),
     enabled: Boolean(user?.id),
     retry: false,
   });
