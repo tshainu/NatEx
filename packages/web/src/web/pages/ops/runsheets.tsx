@@ -658,7 +658,7 @@ function RunsheetDrawer({
                     stop={stop}
                     removable={isDraft}
                     onRemove={() => setConfirm({ remove: stop.awb })}
-                    transferable={isDraft && stop.state === "pending"}
+                    transferable={(isDraft || isDispatched) && stop.state === "pending"}
                     onTransfer={() => {
                       setTransferType("rider");
                       setTransferRiderId("");
@@ -1045,12 +1045,13 @@ function RunsheetDrawer({
           <Dialog
             open={typeof confirm === "object" && confirm !== null && "transfer" in confirm}
             onOpenChange={(o) => !o && setConfirm(null)}
-            title="Transfer pending stop"
+            title={isDispatched ? "Transfer dispatched stop" : "Transfer pending stop"}
             description={typeof confirm === "object" && confirm !== null && "transfer" in confirm ? confirm.transfer : undefined}
             footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirm(null)} disabled={transfer.isPending}>Cancel</Button><Button pending={transfer.isPending} disabled={!transferDate || (transferType === "rider" && !transferRiderId) || transferReason.trim().length < 10} onClick={() => { if (typeof confirm === "object" && confirm !== null && "transfer" in confirm) transfer.mutate({ sourceRunsheetId: sheet.id, awb: confirm.transfer, transferType, targetRiderId: transferType === "rider" ? transferRiderId : sheet.riderId, targetRunDate: transferDate, targetRunsheetId: transferTargetId || undefined, reason: transferReason.trim() }); }}><ArrowRightLeft aria-hidden /> Confirm transfer</Button></div>}
           >
             <div className="space-y-3 text-[13px]">
               <p className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sky-950">The original stop remains recorded as removed and the transfer is audited. A new draft runsheet is created for the target.</p>
+              {isDispatched ? <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950">This stop is already with the rider. It must first be physically returned and recorded through Take off runsheet before the transfer can be completed.</p> : null}
               <Field label="Transfer option"><Select value={transferType} onChange={(e) => setTransferType(e.target.value as "rider" | "date")}><option value="rider">Another rider's runsheet</option><option value="date">Another date, same rider</option></Select></Field>
               {transferType === "rider" ? <Field label="Target rider"><Select value={transferRiderId} onChange={(e) => { setTransferRiderId(e.target.value); setTransferTargetId(""); }}><option value="">Select a rider</option>{(riders.data ?? []).filter((r) => r.id !== sheet.riderId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field> : null}
               <Field label="Target date"><Input type="date" value={transferDate} onChange={(e) => { setTransferDate(e.target.value); setTransferTargetId(""); }} /></Field>
