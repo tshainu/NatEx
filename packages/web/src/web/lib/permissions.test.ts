@@ -94,4 +94,16 @@ describe("department navigation", () => {
     expect(mayVisit("ops", "/ops/sync-conflicts")).toBe(false);
     expect(mayVisit("ops", "/ops/reports/delivery-sms-templates")).toBe(false);
   });
+
+  test("Robina's ops/rider account can reach personal attendance without HR administration", () => {
+    const robinaRoles: Role[] = ["ops", "rider", "transport"];
+    expect(paths(robinaRoles)).toContain("/field/attendance");
+    expect(paths(robinaRoles)).toContain("/field/leave");
+    expect(mayVisit("ops", "/field/attendance")).toBe(true);
+    expect(mayVisit("ops", "/field/leave")).toBe(true);
+    expect(mayVisit("rider", "/field/attendance")).toBe(true);
+    expect(mayVisit("rider", "/field/leave")).toBe(true);
+    expect(mayVisit("ops", "/hr/attendance")).toBe(false);
+    expect(mayVisit("rider", "/hr/attendance")).toBe(false);
+  });
 });

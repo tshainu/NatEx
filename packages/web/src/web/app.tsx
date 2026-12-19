@@ -87,6 +87,7 @@ import MerchantNdr from "./pages/merchant/ndr";
 import MerchantFinance from "./pages/merchant/finance";
 import FieldHome from "./pages/field/index";
 import FieldAttendance from "./pages/field/attendance";
+import FieldLeave from "./pages/field/leave";
 
 /**
  * Routing. Every authenticated screen lives inside <Shell>; sign-in and parcel
@@ -499,6 +500,9 @@ function Routes() {
       </Portal>
       <Portal path="/field/attendance">
         <FieldAttendance />
+      </Portal>
+      <Portal path="/field/leave">
+        <FieldLeave />
       </Portal>
 
       <Route>

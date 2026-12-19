@@ -32,11 +32,11 @@ export const clockOut = attendanceSelfProc.input(z.object({ location: clockLocat
   return row;
 }));
 export const riderAttendanceSummary = riderProc.input(z.object({ year: z.number().int().min(2020).max(2100) })).handler(({ input, context }) => attendance.riderSummary(context.principal, input.year));
-export const riderLeaveBalances = riderProc.input(z.object({ year: z.number().int().min(2020).max(2100) })).handler(async ({ input, context }) => {
+export const riderLeaveBalances = attendanceSelfProc.input(z.object({ year: z.number().int().min(2020).max(2100) })).handler(async ({ input, context }) => {
   const employee = await attendance.employeeForPrincipal(context.principal);
   return leave.listLeaveBalances(input.year, employee.id);
 });
-export const riderApplyLeave = riderProc.input(leaveInput).handler(async ({ input, context }) => {
+export const riderApplyLeave = attendanceSelfProc.input(leaveInput).handler(async ({ input, context }) => {
   const employee = await attendance.employeeForPrincipal(context.principal);
   const scoped = { ...input, employeeId: employee.id };
   return mutate(context, scoped, { route: "hr.riderApplyLeave", entity: "hr_leave_request", entityId: (row) => (row as { id: string }).id, action: "hr.rider_leave_requested" }, () => leave.createLeaveRequest(scoped, context.principal));
@@ -44,7 +44,7 @@ export const riderApplyLeave = riderProc.input(leaveInput).handler(async ({ inpu
 
 /** Hub Manager read options, scoped to the caller's assigned hub and branches. */
 export const hubEmployees = opsProc.handler(({ context }) => hr.listEmployeesForPrincipal(context.principal));
-export const hubLeaveTypes = opsProc.handler(() => leave.listLeaveTypes());
+export const hubLeaveTypes = attendanceSelfProc.handler(() => leave.listLeaveTypes());
 
 const attendanceReadProc = hrReadProc;
 export const attendanceRows = attendanceReadProc.input(z.object({ from: isoDay, to: isoDay, employeeId: z.string().optional(), approvalStatus: z.enum(["pending", "approved", "rejected"]).optional(), branchId: z.string().optional() }).refine((value) => value.from <= value.to, "End date must be on or after start date.")).handler(({ input, context }) => attendance.listAttendance(input, context.principal));
