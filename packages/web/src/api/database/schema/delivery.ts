@@ -118,6 +118,31 @@ export const runsheetItem = sqliteTable(
   ],
 );
 
+/** Append-only custody record for a stop moved between runsheets. */
+export const runsheetTransfer = sqliteTable(
+  "delivery_runsheet_transfer",
+  {
+    id: text("id").primaryKey(),
+    parcelId: text("parcel_id").notNull(),
+    awb: text("awb").notNull(),
+    sourceRunsheetId: text("source_runsheet_id").notNull(),
+    sourceRunsheetItemId: text("source_runsheet_item_id").notNull(),
+    targetRunsheetId: text("target_runsheet_id").notNull(),
+    targetRunsheetItemId: text("target_runsheet_item_id").notNull(),
+    transferType: text("transfer_type").notNull(),
+    reason: text("reason").notNull(),
+    actorId: text("actor_id").notNull(),
+    actorName: text("actor_name").notNull(),
+    actorRole: text("actor_role").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
+  },
+  (t) => [
+    index("delivery_runsheet_transfer_parcel_idx").on(t.parcelId, t.createdAt),
+    index("delivery_runsheet_transfer_source_idx").on(t.sourceRunsheetId),
+    index("delivery_runsheet_transfer_target_idx").on(t.targetRunsheetId),
+  ],
+);
+
 /**
  * APPEND-ONLY. Every doorstep event, successful or not (§6: "Maximum 3 delivery
  * attempts, then automatic RTOInitiated" — this table is what counts them).

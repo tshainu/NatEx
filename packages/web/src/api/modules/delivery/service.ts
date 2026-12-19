@@ -8,7 +8,9 @@ import {
   deliveryRetryCase,
   runsheet,
   runsheetItem,
+  runsheetTransfer,
 } from "../../database/schema/delivery";
+import { parcel } from "../../database/schema/parcels";
 import { localDeliveryApproval } from "../../database/schema/rider-operations";
 import { prefixedId } from "../../shared/ulid";
 import { insertWithFreshCode, mintDocumentCode } from "../../shared/codes";
@@ -90,6 +92,7 @@ export type RunsheetItemRow = typeof runsheetItem.$inferSelect;
 export type AttemptRow = typeof deliveryAttempt.$inferSelect;
 export type PodRow = typeof deliveryPod.$inferSelect;
 export type RetryCaseRow = typeof deliveryRetryCase.$inferSelect;
+export type RunsheetTransferRow = typeof runsheetTransfer.$inferSelect;
 
 /** Statuses a parcel may be in to go onto a runsheet. */
 const RUNSHEET_ELIGIBLE = RUNSHEET_ELIGIBLE_STATUSES;
@@ -1199,6 +1202,63 @@ export async function removeFromRunsheet(
     .returning();
 
   return { runsheet: updated!, removed: true };
+}
+
+export interface TransferRunsheetStopInput {
+  sourceRunsheetId: string;
+  awb: string;
+  transferType: "rider" | "date";
+  targetRiderId?: string;
+  targetRunDate: string;
+  targetRunsheetId?: string;
+  reason: string;
+}
+
+/** Move a pending draft stop atomically while retaining the original item and a transfer ledger row. */
+export async function transferRunsheetStop(input: TransferRunsheetStopInput, actor: Principal) {
+  const source = await getRunsheet(input.sourceRunsheetId);
+  if (!source) errors.notFound(`Runsheet ${input.sourceRunsheetId}`);
+  assertRunsheetVisible(source!, actor);
+  if (source!.status !== "draft") errors.conflict(`Runsheet ${source!.code} is ${source!.status}. Return the parcel to the verified hub first, then transfer it from the draft run.`);
+  if (input.reason.trim().length < 10) errors.badRequest("A transfer reason is required (at least 10 characters).");
+  if (input.transferType === "rider" && !input.targetRiderId) errors.badRequest("Choose the target rider.");
+  const riderId = input.transferType === "rider" ? input.targetRiderId! : source!.riderId;
+  const rider = await getUserById(riderId);
+  if (!rider || !rider.roles.includes("rider")) errors.badRequest("The selected account is not an eligible rider.");
+  if (rider!.status !== "active") errors.badRequest("The selected rider is not active.");
+  if (rider!.branchId !== source!.branchId) errors.forbidden("The target rider must belong to the same accountable branch.");
+
+  return db.transaction(async (tx) => {
+    const [sourceItem] = await tx.select().from(runsheetItem).where(and(eq(runsheetItem.runsheetId, source!.id), eq(runsheetItem.awb, input.awb), eq(runsheetItem.state, "pending"))).limit(1);
+    if (!sourceItem) errors.conflict(`${input.awb} is not a pending stop on ${source!.code}.`);
+    const [parcelRow] = await tx.select().from(parcel).where(eq(parcel.id, sourceItem!.parcelId)).limit(1);
+    if (!parcelRow) errors.notFound(`Parcel ${input.awb}`);
+    const claims = await tx.select({ runsheetId: runsheet.id, state: runsheetItem.state }).from(runsheetItem).innerJoin(runsheet, eq(runsheet.id, runsheetItem.runsheetId)).where(and(eq(runsheetItem.parcelId, sourceItem!.parcelId), inArray(runsheet.status, ["draft", "dispatched"])));
+    if (claims.some((claim) => claim.runsheetId !== source!.id && claim.state !== "removed")) errors.conflict(`Parcel ${input.awb} is already assigned to another open runsheet.`);
+
+    let target: RunsheetRow | undefined;
+    if (input.targetRunsheetId) {
+      const [existing] = await tx.select().from(runsheet).where(eq(runsheet.id, input.targetRunsheetId)).limit(1);
+      if (!existing) errors.notFound(`Runsheet ${input.targetRunsheetId}`);
+      target = existing;
+      if (target!.status !== "draft") errors.conflict("Transfers can only be added to a draft runsheet.");
+      if (target!.riderId !== riderId || target!.runDate !== input.targetRunDate || target!.branchId !== source!.branchId) errors.conflict("The selected target runsheet does not match the requested rider, date, or branch.");
+    } else {
+      const [created] = await tx.insert(runsheet).values({ id: prefixedId("rsh"), code: mintRunsheetCode(input.targetRunDate), riderId, riderName: rider!.name, branchId: source!.branchId, hubId: source!.hubId, runDate: input.targetRunDate, status: "draft", createdByName: actor.name }).returning();
+      target = created;
+    }
+
+    const targetItemId = prefixedId("rsi");
+    const [lastStop] = await tx.select({ seq: runsheetItem.seq }).from(runsheetItem).where(eq(runsheetItem.runsheetId, target!.id)).orderBy(desc(runsheetItem.seq)).limit(1);
+    await tx.insert(runsheetItem).values({ id: targetItemId, runsheetId: target!.id, parcelId: sourceItem!.parcelId, awb: sourceItem!.awb, seq: (lastStop?.seq ?? 0) + 1, state: "pending", attemptNo: sourceItem!.attemptNo, consigneeName: sourceItem!.consigneeName, consigneePhone: sourceItem!.consigneePhone, destAddress: sourceItem!.destAddress, destLat: sourceItem!.destLat, destLng: sourceItem!.destLng, codAmountCents: sourceItem!.codAmountCents, freightAmountCents: sourceItem!.freightAmountCents, freightPayer: sourceItem!.freightPayer });
+    const [removed] = await tx.update(runsheetItem).set({ state: "removed" }).where(and(eq(runsheetItem.id, sourceItem!.id), eq(runsheetItem.state, "pending"))).returning();
+    if (!removed) errors.conflict(`${input.awb} changed concurrently; refresh and retry.`);
+    const [sourceUpdated] = await tx.update(runsheet).set({ plannedCount: Math.max(0, source!.plannedCount - 1), codExpectedCents: Math.max(0, source!.codExpectedCents - sourceItem!.codAmountCents), freightExpectedCents: Math.max(0, source!.freightExpectedCents - sourceItem!.freightAmountCents), optimisedAt: null }).where(eq(runsheet.id, source!.id)).returning();
+    const [targetUpdated] = await tx.update(runsheet).set({ plannedCount: target!.plannedCount + 1, codExpectedCents: target!.codExpectedCents + sourceItem!.codAmountCents, freightExpectedCents: target!.freightExpectedCents + sourceItem!.freightAmountCents, optimisedAt: null }).where(and(eq(runsheet.id, target!.id), eq(runsheet.status, "draft"))).returning();
+    if (!targetUpdated) errors.conflict("The target runsheet changed concurrently; refresh and retry.");
+    await tx.insert(runsheetTransfer).values({ id: prefixedId("rst"), parcelId: parcelRow!.id, awb: parcelRow!.awb, sourceRunsheetId: source!.id, sourceRunsheetItemId: sourceItem!.id, targetRunsheetId: target!.id, targetRunsheetItemId: targetItemId, transferType: input.transferType, reason: input.reason.trim(), actorId: actor.userId, actorName: actor.name, actorRole: actor.role });
+    return { sourceRunsheet: sourceUpdated!, targetRunsheet: targetUpdated!, targetItemId };
+  });
 }
 
 export async function returnDispatchedStopToHub(

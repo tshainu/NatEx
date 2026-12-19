@@ -133,6 +133,14 @@ export function useRunsheetRemove(handlers: Handlers<DeliveryOut<"runsheetRemove
   );
 }
 
+export function useRunsheetTransfer(handlers: Handlers<DeliveryOut<"runsheetTransfer">>) {
+  return useDeliveryMutation(
+    orpc.delivery.runsheetTransfer.mutationOptions(),
+    handlers,
+    "That stop could not be transferred.",
+  );
+}
+
 export function useRunsheetReturnToHub(handlers: Handlers<DeliveryOut<"runsheetReturnToHub">>) {
   return useDeliveryMutation(
     orpc.delivery.runsheetReturnToHub.mutationOptions(),

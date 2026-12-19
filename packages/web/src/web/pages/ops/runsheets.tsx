@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Ban, Plus, RotateCcw, Route, Search, Send, Trash2, Lock, Eye } from "lucide-react";
+import { Ban, Plus, RotateCcw, Route, Search, Send, Trash2, Lock, Eye, ArrowRightLeft } from "lucide-react";
 import { client } from "@/lib/api";
 import { amount, colomboToday, date, dateTime, humanise, money } from "@/lib/format";
 import { centsToRupees } from "@/lib/csv";
@@ -31,6 +31,7 @@ import {
   useRiderOpenRunsheets,
   useRunsheetRemove,
   useRunsheetReturnToHub,
+  useRunsheetTransfer,
   type DeliveryOut,
   type RunsheetStatus,
 } from "@/queries/delivery";
@@ -411,7 +412,7 @@ function RunsheetDrawer({
 
   const [error, setError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState<string | null>(null);
-  const [confirm, setConfirm] = React.useState<null | "dispatch" | "close" | "cancel" | { remove: string } | { returnToHub: string }>(null);
+  const [confirm, setConfirm] = React.useState<null | "dispatch" | "close" | "cancel" | { remove: string } | { returnToHub: string } | { transfer: string }>(null);
   const [awbText, setAwbText] = React.useState("");
   const [addLines, setAddLines] = React.useState<DeliveryOut<"runsheetAdd">["lines"]>([]);
   const [dispatchReview, setDispatchReview] = React.useState<DeliveryOut<"runsheetDispatchReview"> | null>(null);
@@ -427,6 +428,11 @@ function RunsheetDrawer({
   // pending list while the dialog is still fading out, and the title must not
   // flip under the user (or a screen reader) mid-animation.
   const [closeWritesOff, setCloseWritesOff] = React.useState(0);
+  const [transferType, setTransferType] = React.useState<"rider" | "date">("rider");
+  const [transferRiderId, setTransferRiderId] = React.useState("");
+  const [transferDate, setTransferDate] = React.useState("");
+  const [transferTargetId, setTransferTargetId] = React.useState("");
+  const [transferReason, setTransferReason] = React.useState("");
 
   React.useEffect(() => {
     setError(null);
@@ -443,12 +449,19 @@ function RunsheetDrawer({
     setReturnTargetStatus("AtDestHub");
     setReturnReason("");
     setPhysicalVerified(false);
+    setTransferType("rider");
+    setTransferRiderId("");
+    setTransferDate("");
+    setTransferTargetId("");
+    setTransferReason("");
   }, [runsheetId]);
 
   const isDraft = sheet?.status === "draft";
   const isDispatched = sheet?.status === "dispatched";
   const canAddStops = isDraft || isDispatched;
   const stock = useDeliverable(Boolean(isDraft));
+  const riders = useRiders();
+  const transferRuns = useRiderOpenRunsheets(transferType === "date" ? sheet?.riderId ?? "" : transferRiderId, transferDate);
 
   const fail = (message: string) => {
     setError(message);
@@ -486,6 +499,10 @@ function RunsheetDrawer({
       setError(null);
       setDone("Stop returned to the verified hub status and taken off the runsheet.");
     },
+    onError: (m) => { setConfirm(null); fail(m); },
+  });
+  const transfer = useRunsheetTransfer({
+    onSuccess: (r) => { setConfirm(null); setTransferReason(""); setError(null); setDone(`Transferred to ${r.targetRunsheet.code} for ${date(r.targetRunsheet.runDate)}.`); },
     onError: (m) => { setConfirm(null); fail(m); },
   });
   const optimise = useRunsheetOptimise({
@@ -641,6 +658,14 @@ function RunsheetDrawer({
                     stop={stop}
                     removable={isDraft}
                     onRemove={() => setConfirm({ remove: stop.awb })}
+                    transferable={isDraft && stop.state === "pending"}
+                    onTransfer={() => {
+                      setTransferType("rider");
+                      setTransferRiderId("");
+                      setTransferDate(sheet.runDate);
+                      setTransferReason("");
+                      setConfirm({ transfer: stop.awb });
+                    }}
                     returnable={isDispatched && stop.state === "pending"}
                     onReturn={() => {
                       setReturnTargetStatus("AtDestHub");
@@ -1017,6 +1042,22 @@ function RunsheetDrawer({
               </label>
             </div>
           </Dialog>
+          <Dialog
+            open={typeof confirm === "object" && confirm !== null && "transfer" in confirm}
+            onOpenChange={(o) => !o && setConfirm(null)}
+            title="Transfer pending stop"
+            description={typeof confirm === "object" && confirm !== null && "transfer" in confirm ? confirm.transfer : undefined}
+            footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirm(null)} disabled={transfer.isPending}>Cancel</Button><Button pending={transfer.isPending} disabled={!transferDate || (transferType === "rider" && !transferRiderId) || transferReason.trim().length < 10} onClick={() => { if (typeof confirm === "object" && confirm !== null && "transfer" in confirm) transfer.mutate({ sourceRunsheetId: sheet.id, awb: confirm.transfer, transferType, targetRiderId: transferType === "rider" ? transferRiderId : sheet.riderId, targetRunDate: transferDate, targetRunsheetId: transferTargetId || undefined, reason: transferReason.trim() }); }}><ArrowRightLeft aria-hidden /> Confirm transfer</Button></div>}
+          >
+            <div className="space-y-3 text-[13px]">
+              <p className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sky-950">The original stop remains recorded as removed and the transfer is audited. A new draft runsheet is created for the target.</p>
+              <Field label="Transfer option"><Select value={transferType} onChange={(e) => setTransferType(e.target.value as "rider" | "date")}><option value="rider">Another rider's runsheet</option><option value="date">Another date, same rider</option></Select></Field>
+              {transferType === "rider" ? <Field label="Target rider"><Select value={transferRiderId} onChange={(e) => { setTransferRiderId(e.target.value); setTransferTargetId(""); }}><option value="">Select a rider</option>{(riders.data ?? []).filter((r) => r.id !== sheet.riderId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field> : null}
+              <Field label="Target date"><Input type="date" value={transferDate} onChange={(e) => { setTransferDate(e.target.value); setTransferTargetId(""); }} /></Field>
+              <Field label="Target draft runsheet" hint="Choose an existing draft or leave blank to create a new one."><Select value={transferTargetId} onChange={(e) => setTransferTargetId(e.target.value)} disabled={!transferDate || (transferType === "rider" && !transferRiderId)}><option value="">Create a new draft runsheet</option>{(transferRuns.data?.rows ?? []).filter((r) => r.status === "draft").map((r) => <option key={r.id} value={r.id}>{r.code} · {r.plannedCount} stops</option>)}</Select></Field>
+              <Field label="Reason" hint="Required; at least 10 characters."><Textarea value={transferReason} onChange={(e) => setTransferReason(e.target.value)} rows={3} placeholder="Rider unavailable; move stop to the replacement route." /></Field>
+            </div>
+          </Dialog>
         </div>
       )}
     </Drawer>
@@ -1041,7 +1082,7 @@ function CashCell({ label, cents, tone }: { label: string; cents: number; tone?:
   );
 }
 
-function StopLine({ stop, removable, onRemove, returnable, onReturn }: { stop: Stop; removable: boolean; onRemove: () => void; returnable: boolean; onReturn: () => void }) {
+function StopLine({ stop, removable, onRemove, transferable, onTransfer, returnable, onReturn }: { stop: Stop; removable: boolean; onRemove: () => void; transferable: boolean; onTransfer: () => void; returnable: boolean; onReturn: () => void }) {
   return (
     <li className="flex items-start gap-3 px-3 py-2">
       <span className="mt-0.5 w-5 shrink-0 text-right font-mono text-[12px] text-muted-foreground">{stop.seq}</span>
@@ -1066,6 +1107,7 @@ function StopLine({ stop, removable, onRemove, returnable, onReturn }: { stop: S
         </Button>
       ) : null}
       {returnable ? <Button size="sm" variant="outline" onClick={onReturn}>Take off runsheet</Button> : null}
+      {transferable ? <Button size="sm" variant="outline" onClick={onTransfer}><ArrowRightLeft aria-hidden /> Transfer</Button> : null}
     </li>
   );
 }
