@@ -875,7 +875,7 @@ export async function resolveConflict(
     errors.badRequest("A resolution note is required — say what was decided and why.");
   }
 
-  const [updated] = await db
+  await db
     .update(syncConflict)
     .set({
       state: input.resolution === "dismissed" ? "dismissed" : "resolved",
@@ -884,19 +884,18 @@ export async function resolveConflict(
       resolvedByName: actor.name,
       resolvedAt: new Date(),
     })
-    .where(eq(syncConflict.id, input.conflictId))
-    .returning();
+    .where(eq(syncConflict.id, input.conflictId));
 
-  return updated!;
+  return (await db.select().from(syncConflict).where(eq(syncConflict.id, input.conflictId)).limit(1))[0]!;
 }
 
 export async function claimConflict(conflictId: string, actor: Principal) {
-  const [updated] = await db
+  await db
     .update(syncConflict)
     .set({ state: "reviewing", resolvedByName: actor.name })
-    .where(and(eq(syncConflict.id, conflictId), eq(syncConflict.state, "open")))
-    .returning();
-  if (!updated) {
+    .where(and(eq(syncConflict.id, conflictId), eq(syncConflict.state, "open")));
+  const updated = (await db.select().from(syncConflict).where(eq(syncConflict.id, conflictId)).limit(1))[0];
+  if (!updated || updated.state !== "reviewing") {
     errors.conflict("That conflict is no longer open — someone else has it.", { conflictId });
   }
   return updated!;
