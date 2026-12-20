@@ -11,7 +11,7 @@ import {
 } from "../../database/schema/hr";
 import { isGlobalScope, type Principal } from "../../shared/auth";
 import { writeAudit } from "../../shared/audit";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { nextEmployeeCode } from "./employee-number";
 import * as identity from "../identity/service";
@@ -173,12 +173,18 @@ export async function createEmployee(input: EmployeeInput, actor: Principal): Pr
     } catch {
       return errors.conflict("The automatic employee number sequence is exhausted.");
     }
-    const [row] = await db.insert(hrEmployee).values({
-      id: prefixedId("emp"),
-      employeeCode: employeeCode!,
-      ...values,
-    }).onConflictDoNothing({ target: hrEmployee.employeeCode }).returning();
-    if (row) return row;
+    const employeeId = prefixedId("emp");
+    try {
+      await db.insert(hrEmployee).values({
+        id: employeeId,
+        employeeCode: employeeCode!,
+        ...values,
+      });
+      return (await db.select().from(hrEmployee).where(eq(hrEmployee.id, employeeId)).limit(1))[0]!;
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+      // Another creator won the employee-code race; reread the register and retry.
+    }
   }
   return errors.conflict("Could not allocate a unique employee number after repeated concurrent attempts. Please retry.");
 }
@@ -231,8 +237,8 @@ async function updateEmployeeWithExecutor(employeeId: string, patch: EmployeePat
   if (patch.overtimeDivisorMinutes !== undefined && (patch.overtimeDivisorMinutes < 1 || !Number.isSafeInteger(patch.overtimeDivisorMinutes))) {
     errors.badRequest("Overtime divisor must be a positive number of minutes.");
   }
-  const [row] = await executor.update(hrEmployee).set(set).where(eq(hrEmployee.id, employeeId)).returning();
-  return row ?? before;
+  await executor.update(hrEmployee).set(set).where(eq(hrEmployee.id, employeeId));
+  return (await executor.select().from(hrEmployee).where(eq(hrEmployee.id, employeeId)).limit(1))[0] ?? before;
 }
 
 export async function updateEmployee(employeeId: string, patch: EmployeePatch, actor: Principal): Promise<EmployeeRow> {
@@ -355,14 +361,15 @@ async function assignSalaryPackageWithExecutor(input: SalaryAssignmentInput, act
     if (open.effectiveFrom >= input.effectiveFrom) errors.conflict("Salary package effective dates overlap.");
     await executor.update(hrEmployeePackage).set({ effectiveTo: dateBefore(input.effectiveFrom) }).where(eq(hrEmployeePackage.id, open.id));
   }
-  const [row] = await executor.insert(hrEmployeePackage).values({
-    id: prefixedId("hpe"),
+  const assignmentId = prefixedId("hpe");
+  await executor.insert(hrEmployeePackage).values({
+    id: assignmentId,
     employeeId: input.employeeId,
     packageId: input.packageId,
     effectiveFrom: input.effectiveFrom,
     createdBy: actor.userId,
-  }).returning();
-  return row!;
+  });
+  return (await executor.select().from(hrEmployeePackage).where(eq(hrEmployeePackage.id, assignmentId)).limit(1))[0]!;
 }
 
 export async function assignSalaryPackage(input: SalaryAssignmentInput, actor: Principal) {
