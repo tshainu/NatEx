@@ -1055,13 +1055,13 @@ export async function createTrip(input: CreateTripInput, actor: Principal): Prom
   }
 
   let collision = 0;
-  const { result: [row] } = await insertWithFreshCode(
+  const tripId = prefixedId("trp");
+  const { result: row } = await insertWithFreshCode(
     "transport_trip",
     () => tripCodeFor(origin!.code, dest!.code, new Date(), collision++),
-    (code) => db
-      .insert(trip)
-      .values({
-        id: prefixedId("trp"),
+    async (code) => {
+      await db.insert(trip).values({
+        id: tripId,
         code,
         vehicleRegistration: input.vehicleRegistration.trim().toUpperCase(),
         driverId: input.driverId ?? null,
@@ -1073,10 +1073,11 @@ export async function createTrip(input: CreateTripInput, actor: Principal): Prom
         status: "planned",
         createdByName: actor.name,
         ...vehicle,
-      })
-      .returning(),
+      });
+      return (await db.select().from(trip).where(eq(trip.id, tripId)).limit(1))[0]!;
+    },
   );
-  return row!;
+  return row;
 }
 
 // ---------------------------------------------------------------- bag photo
@@ -1109,12 +1110,10 @@ export async function attachBagPhoto(
   if (!ref.startsWith(`s3:${bagPhotoPrefix(row.code)}`)) {
     errors.badRequest("That photo was not uploaded for this bag.", { field: "storageRef" });
   }
-  const [updated] = await db
-    .update(bag)
+  await db.update(bag)
     .set({ photoRef: ref, photoAt: new Date(), photoByName: actor.name })
-    .where(eq(bag.id, row.id))
-    .returning();
-  return updated!;
+    .where(eq(bag.id, row.id));
+  return (await db.select().from(bag).where(eq(bag.id, row.id)).limit(1))[0]!;
 }
 
 /** Load a sealed bag onto a planned trip — the second half of the §6 precondition. */
@@ -1146,18 +1145,20 @@ export async function loadBagOntoTrip(
     );
   }
 
-  const [updatedBag] = await db
+  const bagUpdateResult = await db
     .update(bag)
     .set({ tripId: tripRow!.id })
-    .where(and(eq(bag.id, bagRow!.id), eq(bag.status, "sealed")))
-    .returning();
-  if (!updatedBag) errors.conflict("Bag changed state concurrently. Re-read and retry.");
+    .where(and(eq(bag.id, bagRow!.id), eq(bag.status, "sealed")));
+  const bagAffected = Array.isArray(bagUpdateResult)
+    ? bagUpdateResult.length
+    : Number(bagUpdateResult?.affectedRows ?? 0);
+  if (bagAffected === 0) errors.conflict("Bag changed state concurrently. Re-read and retry.");
+  const updatedBag = (await db.select().from(bag).where(eq(bag.id, bagRow!.id)).limit(1))[0]!;
 
-  const [updatedTrip] = await db
-    .update(trip)
+  await db.update(trip)
     .set({ status: "loading" })
-    .where(eq(trip.id, tripRow!.id))
-    .returning();
+    .where(eq(trip.id, tripRow!.id));
+  const updatedTrip = (await db.select().from(trip).where(eq(trip.id, tripRow!.id)).limit(1))[0]!;
 
   await logScan({
     kind: "trip_load",
@@ -1237,16 +1238,19 @@ export async function departTrip(
   );
 
   const now = new Date();
-  const [updatedTrip] = await db
+  const tripUpdateResult = await db
     .update(trip)
     .set({
       status: "departed",
       seal: input.seal?.trim().toUpperCase() || null,
       departedAt: now,
     })
-    .where(and(eq(trip.id, tripRow!.id), inArray(trip.status, ["planned", "loading"])))
-    .returning();
-  if (!updatedTrip) errors.conflict("Trip changed state concurrently. Re-read and retry.");
+    .where(and(eq(trip.id, tripRow!.id), inArray(trip.status, ["planned", "loading"])));
+  const tripAffected = Array.isArray(tripUpdateResult)
+    ? tripUpdateResult.length
+    : Number(tripUpdateResult?.affectedRows ?? 0);
+  if (tripAffected === 0) errors.conflict("Trip changed state concurrently. Re-read and retry.");
+  const updatedTrip = (await db.select().from(trip).where(eq(trip.id, tripRow!.id)).limit(1))[0]!;
 
   await db
     .update(bag)
@@ -1329,12 +1333,14 @@ export async function arriveTrip(
     errors.badRequest("Arrival time cannot be in the future.");
   }
 
-  const [updated] = await db
-    .update(trip)
+  const updateResult = await db.update(trip)
     .set({ status: "arrived", arrivedAt: arrivalAt })
-    .where(and(eq(trip.id, tripRow!.id), eq(trip.status, "departed")))
-    .returning();
-  if (!updated) errors.conflict("Trip changed state concurrently. Re-read and retry.");
+    .where(and(eq(trip.id, tripRow!.id), eq(trip.status, "departed")));
+  const affected = Array.isArray(updateResult)
+    ? updateResult.length
+    : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) errors.conflict("Trip changed state concurrently. Re-read and retry.");
+  const updated = (await db.select().from(trip).where(eq(trip.id, tripRow!.id)).limit(1))[0]!;
 
   await logScan({
     kind: "bag_receive",
