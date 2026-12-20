@@ -1295,19 +1295,34 @@ export async function transferRunsheetStop(input: TransferRunsheetStopInput, act
       if (target!.status !== "draft") errors.conflict("Transfers can only be added to a draft runsheet.");
       if (target!.riderId !== riderId || target!.runDate !== input.targetRunDate || target!.branchId !== source!.branchId) errors.conflict("The selected target runsheet does not match the requested rider, date, or branch.");
     } else {
-      const [created] = await tx.insert(runsheet).values({ id: prefixedId("rsh"), code: mintRunsheetCode(input.targetRunDate), riderId, riderName: rider!.name, branchId: source!.branchId, hubId: source!.hubId, runDate: input.targetRunDate, status: "draft", createdByName: actor.name }).returning();
-      target = created;
+      const targetId = prefixedId("rsh");
+      await tx.insert(runsheet).values({ id: targetId, code: mintRunsheetCode(input.targetRunDate), riderId, riderName: rider!.name, branchId: source!.branchId, hubId: source!.hubId, runDate: input.targetRunDate, status: "draft", createdByName: actor.name });
+      target = (await tx.select().from(runsheet).where(eq(runsheet.id, targetId)).limit(1))[0];
     }
 
     const targetItemId = prefixedId("rsi");
     const [lastStop] = await tx.select({ seq: runsheetItem.seq }).from(runsheetItem).where(eq(runsheetItem.runsheetId, target!.id)).orderBy(desc(runsheetItem.seq)).limit(1);
     await tx.insert(runsheetItem).values({ id: targetItemId, runsheetId: target!.id, parcelId: sourceItem!.parcelId, awb: sourceItem!.awb, seq: (lastStop?.seq ?? 0) + 1, state: "pending", attemptNo: sourceItem!.attemptNo, consigneeName: sourceItem!.consigneeName, consigneePhone: sourceItem!.consigneePhone, destAddress: sourceItem!.destAddress, destLat: sourceItem!.destLat, destLng: sourceItem!.destLng, codAmountCents: sourceItem!.codAmountCents, freightAmountCents: sourceItem!.freightAmountCents, freightPayer: sourceItem!.freightPayer });
     if (!wasDispatched) {
-      const [removed] = await tx.update(runsheetItem).set({ state: "removed" }).where(and(eq(runsheetItem.id, sourceItem!.id), eq(runsheetItem.state, "pending"))).returning();
+      const removeResult = await tx.update(runsheetItem).set({ state: "removed" }).where(and(eq(runsheetItem.id, sourceItem!.id), eq(runsheetItem.state, "pending")));
+      const removed = Array.isArray(removeResult)
+        ? removeResult[0]
+        : Number(removeResult?.affectedRows ?? 0) > 0
+          ? (await tx.select().from(runsheetItem).where(eq(runsheetItem.id, sourceItem!.id)).limit(1))[0]
+          : undefined;
       if (!removed) errors.conflict(`${input.awb} changed concurrently; refresh and retry.`);
     }
-    const sourceUpdated = wasDispatched ? source! : (await tx.update(runsheet).set({ plannedCount: Math.max(0, source!.plannedCount - 1), codExpectedCents: Math.max(0, source!.codExpectedCents - sourceItem!.codAmountCents), freightExpectedCents: Math.max(0, source!.freightExpectedCents - sourceItem!.freightAmountCents), optimisedAt: null }).where(eq(runsheet.id, source!.id)).returning())[0];
-    const [targetUpdated] = await tx.update(runsheet).set({ plannedCount: target!.plannedCount + 1, codExpectedCents: target!.codExpectedCents + sourceItem!.codAmountCents, freightExpectedCents: target!.freightExpectedCents + sourceItem!.freightAmountCents, optimisedAt: null }).where(and(eq(runsheet.id, target!.id), eq(runsheet.status, "draft"))).returning();
+    let sourceUpdated = source!;
+    if (!wasDispatched) {
+      await tx.update(runsheet).set({ plannedCount: Math.max(0, source!.plannedCount - 1), codExpectedCents: Math.max(0, source!.codExpectedCents - sourceItem!.codAmountCents), freightExpectedCents: Math.max(0, source!.freightExpectedCents - sourceItem!.freightAmountCents), optimisedAt: null }).where(eq(runsheet.id, source!.id));
+      sourceUpdated = (await tx.select().from(runsheet).where(eq(runsheet.id, source!.id)).limit(1))[0]!;
+    }
+    const targetUpdateResult = await tx.update(runsheet).set({ plannedCount: target!.plannedCount + 1, codExpectedCents: target!.codExpectedCents + sourceItem!.codAmountCents, freightExpectedCents: target!.freightExpectedCents + sourceItem!.freightAmountCents, optimisedAt: null }).where(and(eq(runsheet.id, target!.id), eq(runsheet.status, "draft")));
+    const targetUpdated = Array.isArray(targetUpdateResult)
+      ? targetUpdateResult[0]
+      : Number(targetUpdateResult?.affectedRows ?? 0) > 0
+        ? (await tx.select().from(runsheet).where(eq(runsheet.id, target!.id)).limit(1))[0]
+        : undefined;
     if (!targetUpdated) errors.conflict("The target runsheet changed concurrently; refresh and retry.");
     await tx.insert(runsheetTransfer).values({ id: prefixedId("rst"), parcelId: parcelRow!.id, awb: parcelRow!.awb, sourceRunsheetId: source!.id, sourceRunsheetItemId: sourceItem!.id, targetRunsheetId: target!.id, targetRunsheetItemId: targetItemId, transferType: input.transferType, reason: input.reason.trim(), actorId: actor.userId, actorName: actor.name, actorRole: actor.role });
     return { sourceRunsheet: sourceUpdated!, targetRunsheet: targetUpdated!, targetItemId };
@@ -1331,15 +1346,21 @@ export async function returnDispatchedStopToHub(
   const returned = await returnOutForDeliveryToHub({
     awbOrId: item!.awb, targetStatus: input.targetStatus, runsheetCode: sheet!.code, reason: input.reason,
   }, actor);
-  const [updatedItem] = await db.update(runsheetItem).set({ state: "removed" })
-    .where(and(eq(runsheetItem.id, item!.id), eq(runsheetItem.state, "pending"))).returning();
+  const itemUpdateResult = await db.update(runsheetItem).set({ state: "removed" })
+    .where(and(eq(runsheetItem.id, item!.id), eq(runsheetItem.state, "pending")));
+  const updatedItem = Array.isArray(itemUpdateResult)
+    ? itemUpdateResult[0]
+    : Number(itemUpdateResult?.affectedRows ?? 0) > 0
+      ? (await db.select().from(runsheetItem).where(eq(runsheetItem.id, item!.id)).limit(1))[0]
+      : undefined;
   if (!updatedItem) errors.conflict(`${input.awb} was changed concurrently; refresh and retry.`);
-  const [updated] = await db.update(runsheet).set({
+  await db.update(runsheet).set({
     plannedCount: Math.max(0, sheet!.plannedCount - 1),
     codExpectedCents: Math.max(0, sheet!.codExpectedCents - item!.codAmountCents),
     freightExpectedCents: Math.max(0, sheet!.freightExpectedCents - item!.freightAmountCents),
     optimisedAt: null,
-  }).where(eq(runsheet.id, sheet!.id)).returning();
+  }).where(eq(runsheet.id, sheet!.id));
+  const updated = (await db.select().from(runsheet).where(eq(runsheet.id, sheet!.id)).limit(1))[0];
   return { runsheet: updated!, returned: true, parcelStatus: returned.parcel.status };
 }
 
