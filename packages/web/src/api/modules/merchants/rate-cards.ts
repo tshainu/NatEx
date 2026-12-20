@@ -218,8 +218,9 @@ export async function renameRateCard(id: string, patch: { name?: string; placeho
   if (patch.name !== undefined) next.name = patch.name.trim();
   if (patch.placeholder !== undefined) next.placeholder = patch.placeholder;
   if (Object.keys(next).length === 0) return { before, after: before };
-  const [after] = await db.update(rateCard).set(next).where(eq(rateCard.id, id)).returning();
-  return { before, after: after! };
+  await db.update(rateCard).set(next).where(eq(rateCard.id, id));
+  const after = (await db.select().from(rateCard).where(eq(rateCard.id, id)).limit(1))[0]!;
+  return { before, after };
 }
 
 /** Open a new draft, copied from the active version (or empty if none). One draft per family. */
