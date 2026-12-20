@@ -3,7 +3,7 @@ import { db } from "../../database";
 import { awbBatch, awbBatchLabel, awbBatchSeries, parcel, retiredTrackingNumber } from "../../database/schema/parcels";
 import { getMerchant } from "../merchants/service";
 import { getBranch } from "../identity/service";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { isAdminRole, type Principal } from "../../shared/auth";
 import type { DbTransaction } from "../../database/transaction";
@@ -102,10 +102,11 @@ async function ensureSeriesNumbers(): Promise<void> {
       .where(isNull(awbBatchSeries.batchId))
       .orderBy(asc(awbBatch.createdAt), asc(awbBatch.id));
     for (const row of missing) {
-      await tx
-        .insert(awbBatchSeries)
-        .values({ batchId: row.batchId })
-        .onConflictDoNothing({ target: awbBatchSeries.batchId });
+      try {
+        await tx.insert(awbBatchSeries).values({ batchId: row.batchId });
+      } catch (error) {
+        if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+      }
     }
   });
 }
