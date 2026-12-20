@@ -51,9 +51,13 @@ async function refreshDailyAggregate(employeeId: string, workDate: string, actor
   const totals = sessions.reduce((sum, session) => ({ regularMinutes: sum.regularMinutes + session.regularMinutes, overtimeMinutes: sum.overtimeMinutes + session.overtimeMinutes }), { regularMinutes: 0, overtimeMinutes: 0 });
   const [existing] = await db.select({ id: hrTimesheet.id }).from(hrTimesheet).where(and(eq(hrTimesheet.employeeId, employeeId), eq(hrTimesheet.workDate, workDate))).limit(1);
   const values = { clockInAt: first.clockInAt, clockOutAt: sessions.some((session) => !session.clockOutAt) ? null : last.clockOutAt, regularMinutes: totals.regularMinutes, overtimeMinutes: totals.overtimeMinutes, approvalStatus: "pending", source: "rider", updatedBy: actorId, updatedAt: new Date() } as const;
-  if (existing) { const [row] = await db.update(hrTimesheet).set(values).where(eq(hrTimesheet.id, existing.id)).returning(); return row!; }
-  const [row] = await db.insert(hrTimesheet).values({ id: prefixedId("hts"), employeeId, workDate, createdBy: actorId, attendanceStatus: "present", overtimeEligible: false, note: null, ...values }).returning();
-  return row!;
+  if (existing) {
+    await db.update(hrTimesheet).set(values).where(eq(hrTimesheet.id, existing.id));
+    return (await db.select().from(hrTimesheet).where(eq(hrTimesheet.id, existing.id)).limit(1))[0]!;
+  }
+  const timesheetId = prefixedId("hts");
+  await db.insert(hrTimesheet).values({ id: timesheetId, employeeId, workDate, createdBy: actorId, attendanceStatus: "present", overtimeEligible: false, note: null, ...values });
+  return (await db.select().from(hrTimesheet).where(eq(hrTimesheet.id, timesheetId)).limit(1))[0]!;
 }
 
 export async function clockIn(principal: Principal) {
@@ -131,11 +135,12 @@ export async function saveManualAttendance(input: { employeeId: string; workDate
   const [existing] = await db.select({ id: hrTimesheet.id }).from(hrTimesheet).where(and(eq(hrTimesheet.employeeId, input.employeeId), eq(hrTimesheet.workDate, input.workDate))).limit(1);
   const values = { clockInAt, clockOutAt, regularMinutes: totals.regularMinutes, overtimeMinutes: totals.overtimeMinutes, overtimeEligible: Boolean(input.overtimeEligible) && totals.overtimeMinutes > 0, attendanceStatus: input.attendanceStatus, note: input.note?.trim() || null, source: "hub_manual", approvalStatus: "pending", updatedBy: actor.userId, updatedAt: new Date() } as const;
   if (existing) {
-    const [row] = await db.update(hrTimesheet).set(values).where(eq(hrTimesheet.id, existing.id)).returning();
-    return row!;
+    await db.update(hrTimesheet).set(values).where(eq(hrTimesheet.id, existing.id));
+    return (await db.select().from(hrTimesheet).where(eq(hrTimesheet.id, existing.id)).limit(1))[0]!;
   }
-  const [row] = await db.insert(hrTimesheet).values({ id: prefixedId("hts"), employeeId: input.employeeId, workDate: input.workDate, createdBy: actor.userId, ...values }).returning();
-  return row!;
+  const timesheetId = prefixedId("hts");
+  await db.insert(hrTimesheet).values({ id: timesheetId, employeeId: input.employeeId, workDate: input.workDate, createdBy: actor.userId, ...values });
+  return (await db.select().from(hrTimesheet).where(eq(hrTimesheet.id, timesheetId)).limit(1))[0]!;
 }
 
 export async function decideAttendance(input: { ids: string[]; decision: "approved" | "rejected"; note: string; overtimeEligibleById?: Record<string, boolean> }, actor: Principal) {
