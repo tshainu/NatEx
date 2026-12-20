@@ -5,7 +5,7 @@ import { runsheet, runsheetItem } from "../../database/schema/delivery";
 import { parcel } from "../../database/schema/parcels";
 import type { Principal } from "../../shared/auth";
 import { isGlobalScope } from "../../shared/auth";
-import { errors, isUniqueViolationOn } from "../../shared/errors";
+import { errorChain, errors, isUniqueViolationOn } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { operationsBranchScope } from "../identity/service";
 import { gpsPointIsValid, gpsSegmentIsValid, haversineMeters as gpsHaversineMeters } from "../rider-gps/service";
@@ -84,14 +84,15 @@ export async function startOpenRide(input: { rideType: OpenRideType; runsheetId?
     if (requestedRunsheetIds.some((id) => !activeRuns.some((run) => run.id === id))) errors.forbidden("One or more selected runsheets are not allocated to this rider.");
   } else if (requestedRunsheetIds.length) errors.badRequest("Runsheets can only be selected for a runsheet trip.");
   else if (activeRuns.length) errors.conflict(`Open ride cannot start while runsheet ${activeRuns[0]!.code} is active.`);
+  const rideId = prefixedId("ride");
   try {
-    const [ride] = await db.insert(openRide).values({
-      id: prefixedId("ride"), riderId: actor.userId, riderName: actor.name, branchId: actor.branchId, hubId: actor.branchId,
+    await db.insert(openRide).values({
+      id: rideId, riderId: actor.userId, riderName: actor.name, branchId: actor.branchId, hubId: actor.branchId,
       rideType: input.rideType, runsheetId: requestedRunsheetIds[0] ?? null, runsheetIds: requestedRunsheetIds.length ? JSON.stringify(requestedRunsheetIds) : null, startOdometerMeters, reason, place, status: "open", startedAt: new Date(), clientId: input.clientId ?? null,
-    }).returning();
-    return ride!;
+    });
+    return (await db.select().from(openRide).where(eq(openRide.id, rideId)).limit(1))[0]!;
   } catch (error) {
-    if (isUniqueViolationOn(error, "rider_open_ride.rider_id")) errors.conflict("End the current Open ride before starting another one.");
+    if (isUniqueViolationOn(error, "rider_open_ride.rider_id") || /duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) errors.conflict("End the current Open ride before starting another one.");
     throw error;
   }
 }
@@ -106,9 +107,11 @@ export async function endOpenRide(input: { rideId: string; endReason: string; en
   if (!ride) errors.notFound("Open ride");
   if (ride!.startOdometerMeters != null && (endOdometerMeters == null || endOdometerMeters < ride!.startOdometerMeters)) errors.badRequest("Ending odometer cannot be lower than the starting reading.");
   const endedAt = new Date();
-  const [updated] = await db.update(openRide).set({ status: "closed", endedAt, endReason, endOdometerMeters, routeDistanceMeters: ride!.startOdometerMeters != null && endOdometerMeters != null ? endOdometerMeters - ride!.startOdometerMeters : null, endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open"))).returning();
-  if (!updated) errors.conflict("This Open ride was already ended.");
-  return { ...updated!, runsheetIds: selectedRunsheetIds(updated!), routePoints: [], distanceMeters: updated!.routeDistanceMeters ?? 0 };
+  const updateResult = await db.update(openRide).set({ status: "closed", endedAt, endReason, endOdometerMeters, routeDistanceMeters: ride!.startOdometerMeters != null && endOdometerMeters != null ? endOdometerMeters - ride!.startOdometerMeters : null, endedById: actor.userId, endedByName: actor.name }).where(and(eq(openRide.id, ride!.id), eq(openRide.status, "open")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.conflict("This Open ride was already ended.");
+  const updated = (await db.select().from(openRide).where(eq(openRide.id, ride!.id)).limit(1))[0]!;
+  return { ...updated, runsheetIds: selectedRunsheetIds(updated), routePoints: [], distanceMeters: updated.routeDistanceMeters ?? 0 };
 }
 
 export async function previewOpenRideEnd(input: { rideId: string }, actor: Principal) {
@@ -135,8 +138,12 @@ export async function appendOpenRidePoints(input: { rideId: string; points: Arra
       const elapsed = Math.max(1, (Date.parse(point.capturedAt) - previous.capturedAt.getTime()) / 1000);
       if (!gpsSegmentIsValid(distance, elapsed)) { rejected += 1; continue; }
     }
-    const inserted = await db.insert(openRidePoint).values({ id: prefixedId("orp"), rideId: ride!.id, riderId: actor.userId, clientPointId: point.clientPointId, capturedAt: new Date(point.capturedAt), latitudeE6: current.latitudeE6, longitudeE6: current.longitudeE6, accuracyMeters: Math.round(point.accuracyMeters), speedMps: Math.max(0, Math.round(point.speedMps ?? 0)) }).onConflictDoNothing({ target: [openRidePoint.rideId, openRidePoint.clientPointId] }).returning({ id: openRidePoint.id });
-    if (!inserted.length) continue;
+    try {
+      await db.insert(openRidePoint).values({ id: prefixedId("orp"), rideId: ride!.id, riderId: actor.userId, clientPointId: point.clientPointId, capturedAt: new Date(point.capturedAt), latitudeE6: current.latitudeE6, longitudeE6: current.longitudeE6, accuracyMeters: Math.round(point.accuracyMeters), speedMps: Math.max(0, Math.round(point.speedMps ?? 0)) });
+    } catch (error) {
+      if (isUniqueViolationOn(error, "rider_open_ride_point.ride_id", "rider_open_ride_point.client_point_id") || /duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) continue;
+      throw error;
+    }
     previous = { ...current, capturedAt: new Date(point.capturedAt) };
     accepted += 1;
   }
@@ -165,7 +172,13 @@ export async function createLocalDeliveryBooking(input: { riderId: string; awbs:
   const added = await addToRunsheet({ runsheetId: sheet.id, awbs: input.awbs }, actor);
   if (added.added === 0) return { runsheet: sheet, added, approvals: [] };
   const items = await db.select({ id: runsheetItem.id, awb: runsheetItem.awb, parcelId: parcel.id }).from(runsheetItem).innerJoin(parcel, eq(parcel.awb, runsheetItem.awb)).where(and(eq(runsheetItem.runsheetId, sheet.id), inArray(runsheetItem.awb, input.awbs)));
-  const approvals = actor.role === "rider" ? await db.insert(localDeliveryApproval).values(items.map((item) => ({ id: prefixedId("lda"), runsheetId: sheet.id, runsheetItemId: item.id, parcelId: item.parcelId, status: "pending", requestedById: actor.userId, requestedByName: actor.name }))).returning() : [];
+  const approvalIds = items.map(() => prefixedId("lda"));
+  if (actor.role === "rider") {
+    await db.insert(localDeliveryApproval).values(items.map((item, index) => ({ id: approvalIds[index]!, runsheetId: sheet.id, runsheetItemId: item.id, parcelId: item.parcelId, status: "pending", requestedById: actor.userId, requestedByName: actor.name })));
+  }
+  const approvals = actor.role === "rider"
+    ? await db.select().from(localDeliveryApproval).where(inArray(localDeliveryApproval.id, approvalIds))
+    : [];
   return { runsheet: sheet, added, approvals };
 }
 
@@ -176,9 +189,10 @@ export async function decideLocalDelivery(input: { approvalId: string; decision:
   if (!isGlobalScope(actor.role) && !(await operationsBranchScope(actor.branchId)).includes(row!.runsheet.branchId)) errors.forbidden("This approval is outside your hub scope.");
   const reason = input.reason?.trim() || null;
   if (input.decision === "rejected" && (!reason || reason.length < 3)) errors.badRequest("A reason is required when rejecting a local delivery.");
-  const [updated] = await db.update(localDeliveryApproval).set({ status: input.decision, decidedById: actor.userId, decidedByName: actor.name, decidedAt: new Date(), decisionReason: reason }).where(and(eq(localDeliveryApproval.id, input.approvalId), eq(localDeliveryApproval.status, "pending"))).returning();
-  if (!updated) errors.conflict("This approval was already decided.");
-  return updated!;
+  const updateResult = await db.update(localDeliveryApproval).set({ status: input.decision, decidedById: actor.userId, decidedByName: actor.name, decidedAt: new Date(), decisionReason: reason }).where(and(eq(localDeliveryApproval.id, input.approvalId), eq(localDeliveryApproval.status, "pending")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.conflict("This approval was already decided.");
+  return (await db.select().from(localDeliveryApproval).where(eq(localDeliveryApproval.id, input.approvalId)).limit(1))[0]!;
 }
 
 export const rideTypes = RIDE_TYPES;
