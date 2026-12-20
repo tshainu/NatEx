@@ -57,27 +57,28 @@ export async function saveLeaveType(input: {
     if (!current) errors.notFound("Leave type");
     const [duplicate] = await db.select({ id: hrLeaveType.id }).from(hrLeaveType).where(and(eq(hrLeaveType.code, code), ne(hrLeaveType.id, input.id)));
     if (duplicate) errors.conflict(`Leave code ${code} already exists.`);
-    const [row] = await db.update(hrLeaveType).set({
+    await db.update(hrLeaveType).set({
       code,
       name: input.name.trim(),
       paid: input.paid,
       annualEntitlementHalfDays: input.annualEntitlementHalfDays,
       active: input.active,
       updatedAt: new Date(),
-    }).where(eq(hrLeaveType.id, input.id)).returning();
-    return row!;
+    }).where(eq(hrLeaveType.id, input.id));
+    return (await db.select().from(hrLeaveType).where(eq(hrLeaveType.id, input.id)).limit(1))[0]!;
   }
   const [duplicate] = await db.select({ id: hrLeaveType.id }).from(hrLeaveType).where(eq(hrLeaveType.code, code));
   if (duplicate) errors.conflict(`Leave code ${code} already exists.`);
-  const [row] = await db.insert(hrLeaveType).values({
-    id: prefixedId("hlt"),
+  const leaveTypeId = prefixedId("hlt");
+  await db.insert(hrLeaveType).values({
+    id: leaveTypeId,
     code,
     name: input.name.trim(),
     paid: input.paid,
     annualEntitlementHalfDays: input.annualEntitlementHalfDays,
     active: input.active,
-  }).returning();
-  return row!;
+  });
+  return (await db.select().from(hrLeaveType).where(eq(hrLeaveType.id, leaveTypeId)).limit(1))[0]!;
 }
 
 function yearStart(year: number): string {
@@ -226,8 +227,9 @@ export async function createLeaveRequest(input: {
     const balance = await leaveBalance(employee.id, type!.id, Number(input.startsOn.slice(0, 4)));
     if (requestedHalfDays > balance.availableHalfDays) errors.conflict(`Only ${balance.availableHalfDays / 2} days are available for ${type!.name}.`);
   }
-  const [row] = await db.insert(hrLeaveRequest).values({
-    id: prefixedId("hlr"),
+  const requestId = prefixedId("hlr");
+  await db.insert(hrLeaveRequest).values({
+    id: requestId,
     employeeId: input.employeeId,
     leaveTypeId: input.leaveTypeId,
     startsOn: input.startsOn,
@@ -236,8 +238,8 @@ export async function createLeaveRequest(input: {
     reason: input.reason.trim(),
     status: "pending",
     createdBy: actor.userId,
-  }).returning();
-  return row!;
+  });
+  return (await db.select().from(hrLeaveRequest).where(eq(hrLeaveRequest.id, requestId)).limit(1))[0]!;
 }
 
 export async function decideLeaveRequest(input: { requestId: string; decision: "approved" | "rejected"; note: string }, actor: Principal) {
@@ -277,13 +279,13 @@ export async function decideLeaveRequest(input: { requestId: string; decision: "
       decisionNote = `${decisionNote} [HR balance override: requested ${request!.halfDays / 2} day(s); available ${Math.max(0, balanceForApproval.availableHalfDays) / 2} day(s).]`;
     }
   }
-  const [row] = await db.update(hrLeaveRequest).set({
+  await db.update(hrLeaveRequest).set({
     status: input.decision,
     decidedBy: actor.userId,
     decisionNote,
     decidedAt: new Date(),
-  }).where(eq(hrLeaveRequest.id, input.requestId)).returning();
-  return row!;
+  }).where(eq(hrLeaveRequest.id, input.requestId));
+  return (await db.select().from(hrLeaveRequest).where(eq(hrLeaveRequest.id, input.requestId)).limit(1))[0]!;
 }
 
 export async function cancelLeaveRequest(requestId: string, actor: Principal, note = "Cancelled before HR approval") {
@@ -298,9 +300,12 @@ export async function cancelLeaveRequest(requestId: string, actor: Principal, no
     const allowedBranches = await operationalBranchScope(actor);
     if (!allowedBranches?.includes(employee?.branchId ?? "")) errors.forbidden("This leave request belongs to another operational branch.");
   }
-  const [row] = await db.update(hrLeaveRequest).set({ status: "cancelled", decidedBy: actor.userId, decisionNote: note.trim(), decidedAt: new Date() }).where(and(eq(hrLeaveRequest.id, requestId), eq(hrLeaveRequest.status, "pending"))).returning();
-  if (!row) errors.conflict("This leave request was already changed. Refresh and try again.");
-  return row!;
+  const updateResult = await db.update(hrLeaveRequest)
+    .set({ status: "cancelled", decidedBy: actor.userId, decisionNote: note.trim(), decidedAt: new Date() })
+    .where(and(eq(hrLeaveRequest.id, requestId), eq(hrLeaveRequest.status, "pending")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.conflict("This leave request was already changed. Refresh and try again.");
+  return (await db.select().from(hrLeaveRequest).where(eq(hrLeaveRequest.id, requestId)).limit(1))[0]!;
 }
 
 export async function adjustLeaveBalance(input: {
@@ -317,14 +322,15 @@ export async function adjustLeaveBalance(input: {
   if (!Number.isSafeInteger(input.halfDaysDelta) || input.halfDaysDelta === 0) errors.badRequest("The leave adjustment must be a non-zero number of half-days.");
   const current = await leaveBalance(employee.id, type!.id, input.leaveYear);
   if (type!.paid && current.availableHalfDays + input.halfDaysDelta < 0) errors.conflict("This adjustment would make the paid-leave balance negative.");
-  const [row] = await db.insert(hrLeaveAdjustment).values({
-    id: prefixedId("hla"),
+  const adjustmentId = prefixedId("hla");
+  await db.insert(hrLeaveAdjustment).values({
+    id: adjustmentId,
     employeeId: employee.id,
     leaveTypeId: type!.id,
     leaveYear: input.leaveYear,
     halfDaysDelta: input.halfDaysDelta,
     reason: input.reason.trim(),
     createdBy: actor.userId,
-  }).returning();
-  return row!;
+  });
+  return (await db.select().from(hrLeaveAdjustment).where(eq(hrLeaveAdjustment.id, adjustmentId)).limit(1))[0]!;
 }
