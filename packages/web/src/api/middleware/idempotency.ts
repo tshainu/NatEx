@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../database";
 import { idempotencyKey } from "../database/schema/shared";
-import { errors } from "../shared/errors";
+import { errorChain, errors } from "../shared/errors";
 import { isDevelopment } from "../shared/env";
 
 /**
@@ -79,19 +79,21 @@ export async function reserve(params: {
 }): Promise<ReplayHit | null> {
   const requestHash = await requestFingerprint(params.route, params.input);
 
-  const inserted = await db
-    .insert(idempotencyKey)
-    .values({
-      key: params.key,
-      route: params.route,
-      userId: params.userId,
-      requestHash,
-      state: "in_progress",
-    })
-    .onConflictDoNothing()
-    .returning({ key: idempotencyKey.key });
-
-  if (inserted.length > 0) return null; // First time — run the handler.
+  try {
+    await db
+      .insert(idempotencyKey)
+      .values({
+        key: params.key,
+        route: params.route,
+        userId: params.userId,
+        requestHash,
+        state: "in_progress",
+      });
+    return null; // First time — run the handler.
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    // Another request reserved this key first; inspect and replay or reject below.
+  }
 
   const [existing] = await db
     .select()
