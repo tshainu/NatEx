@@ -3063,11 +3063,15 @@ export async function cancelRunsheet(
       .where(and(eq(runsheetItem.runsheetId, sheet!.id), eq(runsheetItem.state, "pending")));
   }
 
-  const [updated] = await db
+  const updateResult = await db
     .update(runsheet)
     .set({ status: "cancelled", closedAt: new Date() })
-    .where(and(eq(runsheet.id, sheet!.id), eq(runsheet.status, "draft")))
-    .returning();
+    .where(and(eq(runsheet.id, sheet!.id), eq(runsheet.status, "draft")));
+  const updated = Array.isArray(updateResult)
+    ? updateResult[0]
+    : Number(updateResult?.affectedRows ?? 0) > 0
+      ? (await getRunsheet(sheet!.id)) ?? undefined
+      : undefined;
   if (!updated) {
     errors.conflict(`Runsheet ${sheet!.code} changed while it was being cancelled.`, {});
   }
@@ -3133,11 +3137,10 @@ export async function closeRunsheet(
   }
 
   const fresh = await getRunsheet(sheet!.id);
-  const [updated] = await db
-    .update(runsheet)
+  await db.update(runsheet)
     .set({ status: "closed", closedAt: new Date() })
-    .where(eq(runsheet.id, sheet!.id))
-    .returning();
+    .where(eq(runsheet.id, sheet!.id));
+  const updated = (await getRunsheet(sheet!.id)) ?? undefined;
 
   return {
     runsheet: updated!,
