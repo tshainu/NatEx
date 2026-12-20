@@ -753,23 +753,33 @@ export async function reattemptFailedParcel(
         errors.conflict(lockedDecision.allowed ? "The assigned stop changed. Refresh the run." : lockedDecision.reason);
       }
 
-      const [restored] = await tx.update(runsheetItem).set({
+      const restoreResult = await tx.update(runsheetItem).set({
         state: "pending",
         attemptNo: before.deliveryAttempts,
         settledAt: null,
-      }).where(and(eq(runsheetItem.id, currentItem!.id), eq(runsheetItem.state, "failed"))).returning();
+      }).where(and(eq(runsheetItem.id, currentItem!.id), eq(runsheetItem.state, "failed")));
+      const restored = Array.isArray(restoreResult)
+        ? restoreResult[0]
+        : Number(restoreResult?.affectedRows ?? 0) > 0
+          ? (await tx.select().from(runsheetItem).where(eq(runsheetItem.id, currentItem!.id)).limit(1))[0]
+          : undefined;
       if (!restored) errors.conflict("This failed stop has already been retried or reassigned.");
       await tx.update(runsheet).set({
         failedCount: Math.max(0, currentRun!.failedCount - 1),
         codExpectedCents: currentRun!.codExpectedCents + currentItem!.codAmountCents,
         freightExpectedCents: currentRun!.freightExpectedCents + currentItem!.freightAmountCents,
       }).where(and(eq(runsheet.id, currentRun!.id), eq(runsheet.status, "dispatched")));
-      const [keptOpen] = await tx.update(deliveryRetryCase).set({ updatedAt: now })
+      const keepOpenResult = await tx.update(deliveryRetryCase).set({ updatedAt: now })
         .where(and(
           eq(deliveryRetryCase.id, currentCase!.id),
           eq(deliveryRetryCase.state, "open"),
           gt(deliveryRetryCase.expiresAt, now),
-        )).returning({ id: deliveryRetryCase.id });
+        ));
+      const keptOpen = Array.isArray(keepOpenResult)
+        ? keepOpenResult[0]
+        : Number(keepOpenResult?.affectedRows ?? 0) > 0
+          ? (await tx.select({ id: deliveryRetryCase.id }).from(deliveryRetryCase).where(eq(deliveryRetryCase.id, currentCase!.id)).limit(1))[0]
+          : undefined;
       if (!keptOpen) errors.conflict("The retry window expired or was closed. Ask Ops for the next step.");
     },
   );
