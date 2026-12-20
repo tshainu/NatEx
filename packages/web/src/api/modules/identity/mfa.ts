@@ -127,12 +127,12 @@ async function acceptTotp(factor: FactorRow, code: string): Promise<void> {
   if (!hit) errors.badRequest("Incorrect authenticator code.", { mfa: "wrong_code" });
   if ("replay" in hit!) errors.badRequest("That code was already used. Wait for the next one.", { mfa: "replay" });
   // Conditional on the step we read, so two concurrent submissions of the same code cannot both win.
-  const won = await db
+  const result = await db
     .update(mfaFactor)
     .set({ lastStep: (hit as { step: number }).step })
-    .where(and(eq(mfaFactor.userId, factor.userId), eq(mfaFactor.lastStep, factor.lastStep)))
-    .returning({ userId: mfaFactor.userId });
-  if (won.length === 0) errors.badRequest("That code was already used. Wait for the next one.", { mfa: "replay" });
+    .where(and(eq(mfaFactor.userId, factor.userId), eq(mfaFactor.lastStep, factor.lastStep)));
+  const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+  if (affected === 0) errors.badRequest("That code was already used. Wait for the next one.", { mfa: "replay" });
 }
 
 /** Prove the authenticator works; confirms the factor and returns the one-time recovery codes. */
@@ -158,12 +158,12 @@ export async function verifyChallenge(
     return { method: "totp", recoveryCodesRemaining: await recoveryRemaining(userId) };
   }
   const hash = await fingerprint(normaliseRecovery(trimmed));
-  const used = await db
+  const result = await db
     .update(mfaRecoveryCode)
     .set({ usedAt: new Date() })
-    .where(and(eq(mfaRecoveryCode.userId, userId), eq(mfaRecoveryCode.codeHash, hash), isNull(mfaRecoveryCode.usedAt)))
-    .returning({ id: mfaRecoveryCode.id });
-  if (used.length === 0) errors.badRequest("Incorrect or already-used recovery code.", { mfa: "wrong_recovery" });
+    .where(and(eq(mfaRecoveryCode.userId, userId), eq(mfaRecoveryCode.codeHash, hash), isNull(mfaRecoveryCode.usedAt)));
+  const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+  if (affected === 0) errors.badRequest("Incorrect or already-used recovery code.", { mfa: "wrong_recovery" });
   return { method: "recovery", recoveryCodesRemaining: await recoveryRemaining(userId) };
 }
 
