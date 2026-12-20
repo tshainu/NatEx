@@ -11,11 +11,11 @@ export async function reserveSmsCredits(amount: number, actorId: string | null, 
     const [current] = await tx.select().from(smsPlatformBalance).where(eq(smsPlatformBalance.id, "main"));
     if (!current || current.balance < amount) throw new Error(`SMS balance is ${current?.balance ?? 0}; ${amount} SMS are required.`);
     const remaining = current.balance - amount;
-    const updated = await tx.update(smsPlatformBalance)
+    const result = await tx.update(smsPlatformBalance)
       .set({ balance: remaining, updatedAt: new Date(), updatedById: actorId })
-      .where(and(eq(smsPlatformBalance.id, "main"), gte(smsPlatformBalance.balance, amount)))
-      .returning({ id: smsPlatformBalance.id });
-    if (!updated.length) throw new Error("SMS balance changed; please retry.");
+      .where(and(eq(smsPlatformBalance.id, "main"), gte(smsPlatformBalance.balance, amount)));
+    const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+    if (affected === 0) throw new Error("SMS balance changed; please retry.");
     await tx.insert(smsPlatformLedger).values({ id: prefixedId("smsled"), delta: -amount, balanceAfter: remaining, reason, actorId });
     return remaining;
   });
