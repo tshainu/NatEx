@@ -56,15 +56,16 @@ export async function saveHoliday(input: {
   if (input.id) {
     const [existing] = await db.select().from(hrHoliday).where(eq(hrHoliday.id, input.id));
     if (!existing) errors.notFound("Holiday");
-    const [row] = await db.update(hrHoliday).set(values).where(eq(hrHoliday.id, input.id)).returning();
-    return row!;
+    await db.update(hrHoliday).set(values).where(eq(hrHoliday.id, input.id));
+    return (await db.select().from(hrHoliday).where(eq(hrHoliday.id, input.id)).limit(1))[0]!;
   }
-  const [row] = await db.insert(hrHoliday).values({
-    id: prefixedId("hhd"),
+  const holidayId = prefixedId("hhd");
+  await db.insert(hrHoliday).values({
+    id: holidayId,
     ...values,
     createdBy: actor.userId,
-  }).returning();
-  return row!;
+  });
+  return (await db.select().from(hrHoliday).where(eq(hrHoliday.id, holidayId)).limit(1))[0]!;
 }
 
 /** Most-specific active holiday rule for an employee branch. */
