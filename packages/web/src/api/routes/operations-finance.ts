@@ -102,8 +102,8 @@ export const expensesList = readProc.input(z.object({ from: date, to: date, bran
 export const expenseCreate = writeProc.input(z.object({ expenseDate: date, branchId: z.string().min(1), amountCents: z.number().int().positive(), paymentMethod, category, parcelId: z.string().nullish(), awb: z.string().nullish(), bagId: z.string().nullish(), bagCode: z.string().nullish(), tripId: z.string().nullish(), tripCode: z.string().nullish(), personName: z.string().nullish(), description: z.string().max(1000).nullish() })).handler(({ input, context }) => mutate(context, input, { route: "operationsFinance.expenseCreate", entity: "hub_expense", entityId: (r) => (r as { id: string }).id, action: "operations.expense_created" }, async () => {
   await assertBranch(context.principal, input.branchId);
   const id = prefixedId("expense");
-  const [row] = await db.insert(hubExpense).values({ ...input, id, createdById: context.principal.userId, createdByName: context.principal.name }).returning();
-  return row!;
+  await db.insert(hubExpense).values({ ...input, id, createdById: context.principal.userId, createdByName: context.principal.name });
+  return (await db.select().from(hubExpense).where(eq(hubExpense.id, id)).limit(1))[0]!;
 }));
 
 export const expenseVoid = writeProc.input(z.object({ id: z.string().min(1), reason: z.string().trim().min(3).max(500) })).handler(({ input, context }) => mutate(context, input, { route: "operationsFinance.expenseVoid", entity: "hub_expense", entityId: () => input.id, action: "operations.expense_voided" }, async () => {
@@ -111,8 +111,8 @@ export const expenseVoid = writeProc.input(z.object({ id: z.string().min(1), rea
   if (!row) errors.notFound("Expense");
   await assertBranch(context.principal, row!.branchId);
   if (row!.status === "voided") errors.conflict("Expense is already voided.");
-  const [updated] = await db.update(hubExpense).set({ status: "voided", voidReason: input.reason, voidedAt: new Date(), voidedById: context.principal.userId, voidedByName: context.principal.name }).where(eq(hubExpense.id, input.id)).returning();
-  return updated!;
+  await db.update(hubExpense).set({ status: "voided", voidReason: input.reason, voidedAt: new Date(), voidedById: context.principal.userId, voidedByName: context.principal.name }).where(eq(hubExpense.id, input.id));
+  return (await db.select().from(hubExpense).where(eq(hubExpense.id, input.id)).limit(1))[0]!;
 }));
 
 export const dayEndPreview = readProc.input(z.object({ closeDate: date, scopeType: z.enum(["hub", "region"]), scopeId: z.string().optional() })).handler(({ input, context }) => snapshot(context.principal, input.closeDate, input.scopeType, input.scopeId));
@@ -123,10 +123,11 @@ export const dayEndClose = closeProc.input(z.object({ closeDate: date, scopeType
   if (existing) errors.conflict("This daily close already exists.");
   const id = prefixedId("close");
   const result = await db.transaction(async (tx) => {
-    const [row] = await tx.insert(dailyClose).values({ id, closeDate: input.closeDate, scopeType: input.scopeType, scopeId: summary.scopeId, scopeName: summary.scopeName, status: "closed", summaryJson: JSON.stringify(summary), closedById: context.principal.userId, closedByName: context.principal.name }).returning();
+    await tx.insert(dailyClose).values({ id, closeDate: input.closeDate, scopeType: input.scopeType, scopeId: summary.scopeId, scopeName: summary.scopeName, status: "closed", summaryJson: JSON.stringify(summary), closedById: context.principal.userId, closedByName: context.principal.name });
+    const row = (await tx.select().from(dailyClose).where(eq(dailyClose.id, id)).limit(1))[0]!;
     const { writeAudit } = await import("../shared/audit");
     await writeAudit({ entity: "daily_close", entityId: id, action: "operations.daily_close", actor: context.principal, requestId: context.requestId, after: row }, tx);
-    return row!;
+    return row;
   });
   return result;
 }));
