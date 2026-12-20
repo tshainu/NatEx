@@ -1711,7 +1711,7 @@ export async function receiveBag(
   // that never arrived keeps the origin hub's name against it, which is the
   // whole point of the missing_at_destination exception.
   const clean = missing.length === 0 && unexpected.length === 0 && sealMatched;
-  const [updated] = await db
+  const updateResult = await db
     .update(bag)
     .set({
       // A bag with an open variance is "received", not "reconciled" — the
@@ -1721,9 +1721,12 @@ export async function receiveBag(
       receivedAt: new Date(),
       receivedByName: input.receivedByName?.trim() || actor.name,
     })
-    .where(and(eq(bag.id, row!.id), eq(bag.status, "in_transit")))
-    .returning();
-  if (!updated) errors.conflict("Bag changed state concurrently. Re-read and retry.");
+    .where(and(eq(bag.id, row!.id), eq(bag.status, "in_transit")));
+  const affected = Array.isArray(updateResult)
+    ? updateResult.length
+    : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) errors.conflict("Bag changed state concurrently. Re-read and retry.");
+  const updated = (await db.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0]!;
 
   await logScan({
     kind: "bag_receive",
@@ -1987,7 +1990,7 @@ export async function rollbackBagReceipt(
       });
     }
 
-    const [updatedBag] = await tx
+    const updateResult = await tx
       .update(bag)
       .set({ status: "in_transit", branchId: row!.originHubId })
       .where(
@@ -1997,9 +2000,12 @@ export async function rollbackBagReceipt(
           eq(bag.branchId, row!.destHubId),
           eq(bag.tripId, tripRow!.id),
         ),
-      )
-      .returning();
-    if (!updatedBag) errors.conflict("Bag changed state concurrently; no rollback was applied.");
+      );
+    const affected = Array.isArray(updateResult)
+      ? updateResult.length
+      : Number(updateResult?.affectedRows ?? 0);
+    if (affected === 0) errors.conflict("Bag changed state concurrently; no rollback was applied.");
+    const updatedBag = (await tx.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0]!;
 
     await auditInsert(
       {
