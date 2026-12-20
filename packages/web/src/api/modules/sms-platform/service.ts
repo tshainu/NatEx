@@ -490,65 +490,38 @@ export async function deliveryHistory() {
   };
 }
 async function ensureDefaults() {
-  await db
-    .insert(smsPlatformTemplate)
-    .values([
-      {
-        id: "sms-birthday-staff",
-        name: "Staff birthday",
-        category: "birthday",
-        body: "Happy birthday {{name}}. Wishing you a wonderful day from NatEx.",
-        active: true,
-      },
-      {
-        id: "sms-birthday-merchants",
-        name: "Merchant birthday",
-        category: "birthday",
-        body: "Happy birthday {{name}}. Thank you for being a valued NatEx partner.",
-        active: true,
-      },
-    ])
-    .onConflictDoNothing();
-  await db
-    .insert(smsPlatformAudienceRule)
-    .values([
-      {
-        id: "sms-rule-festival-staff",
-        category: "festival",
-        audience: "staff",
-        enabled: true,
-      },
-      {
-        id: "sms-rule-festival-merchants",
-        category: "festival",
-        audience: "merchants",
-        enabled: true,
-      },
-      {
-        id: "sms-rule-broadcast-customers",
-        category: "broadcast",
-        audience: "customers",
-        enabled: true,
-      },
-    ])
-    .onConflictDoNothing();
-  await db
-    .insert(smsPlatformBirthdaySetting)
-    .values([
-      {
-        id: "sms-birthday-setting-staff",
-        audience: "staff",
-        enabled: false,
-        templateId: "sms-birthday-staff",
-      },
-      {
-        id: "sms-birthday-setting-merchants",
-        audience: "merchants",
-        enabled: false,
-        templateId: "sms-birthday-merchants",
-      },
-    ])
-    .onConflictDoNothing();
+  const insertIfMissing = async (insert: () => Promise<unknown>) => {
+    try {
+      await insert();
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    }
+  };
+  for (const row of [
+    {
+      id: "sms-birthday-staff",
+      name: "Staff birthday",
+      category: "birthday",
+      body: "Happy birthday {{name}}. Wishing you a wonderful day from NatEx.",
+      active: true,
+    },
+    {
+      id: "sms-birthday-merchants",
+      name: "Merchant birthday",
+      category: "birthday",
+      body: "Happy birthday {{name}}. Thank you for being a valued NatEx partner.",
+      active: true,
+    },
+  ]) await insertIfMissing(() => db.insert(smsPlatformTemplate).values(row));
+  for (const row of [
+    { id: "sms-rule-festival-staff", category: "festival", audience: "staff", enabled: true },
+    { id: "sms-rule-festival-merchants", category: "festival", audience: "merchants", enabled: true },
+    { id: "sms-rule-broadcast-customers", category: "broadcast", audience: "customers", enabled: true },
+  ]) await insertIfMissing(() => db.insert(smsPlatformAudienceRule).values(row));
+  for (const row of [
+    { id: "sms-birthday-setting-staff", audience: "staff", enabled: false, templateId: "sms-birthday-staff" },
+    { id: "sms-birthday-setting-merchants", audience: "merchants", enabled: false, templateId: "sms-birthday-merchants" },
+  ]) await insertIfMissing(() => db.insert(smsPlatformBirthdaySetting).values(row));
 }
 export async function listTemplates() {
   await ensureDefaults();
