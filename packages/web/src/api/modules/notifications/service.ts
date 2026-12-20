@@ -286,7 +286,7 @@ export async function updateTemplate(
   if (!current) errors.notFound(`Template ${key}`);
   const problems = templateProblems(key, patch, current!);
   if (problems.length) errors.badRequest(problems[0]!, { problems });
-  const [row] = await db
+  await db
     .update(notifyTemplate)
     .set({
       ...patch,
@@ -294,9 +294,8 @@ export async function updateTemplate(
       updatedAt: new Date(),
       updatedByName: actor.name,
     })
-    .where(eq(notifyTemplate.key, key))
-    .returning();
-  return row!;
+    .where(eq(notifyTemplate.key, key));
+  return (await db.select().from(notifyTemplate).where(eq(notifyTemplate.key, key)).limit(1))[0]!;
 }
 
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
@@ -748,12 +747,11 @@ export async function logSummary(): Promise<{
 
 /** Advance a message when the SMS DLR webhook resolves its underlying send (§9). */
 export async function applyDlr(smsLogId: string, state: "delivered" | "failed" | "sent"): Promise<number> {
-  const res = await db
+  const result = await db
     .update(notifyMessage)
     .set({ state, updatedAt: new Date() })
-    .where(and(eq(notifyMessage.smsLogId, smsLogId), inArray(notifyMessage.state, ["queued", "sent"])))
-    .returning({ id: notifyMessage.id });
-  return res.length;
+    .where(and(eq(notifyMessage.smsLogId, smsLogId), inArray(notifyMessage.state, ["queued", "sent"])));
+  return Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
 }
 
 export async function templateCount(): Promise<number> {
