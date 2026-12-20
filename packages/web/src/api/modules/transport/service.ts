@@ -162,8 +162,9 @@ export async function transferPackage(
 
   const source = await identity.getBranch(row!.branchId);
   if (!source) errors.conflict("The parcel's current hub could not be resolved.");
-  const [transfer] = await db.insert(parcelTransfer).values({
-    id: prefixedId("xfer"),
+  const transferId = prefixedId("xfer");
+  await db.insert(parcelTransfer).values({
+    id: transferId,
     parcelId: row!.id,
     awb: row!.awb,
     sourceHubId: row!.branchId,
@@ -172,7 +173,8 @@ export async function transferPackage(
     requestedById: actor.userId,
     requestedByName: actor.name,
     requestedByRole: actor.role,
-  }).returning();
+  });
+  const transfer = (await db.select().from(parcelTransfer).where(eq(parcelTransfer.id, transferId)).limit(1))[0];
   await logScan({ kind: "parcel_transfer", outcome: "accepted", branchId: row!.branchId, hubId: row!.branchId, awb: row!.awb, parcelId: row!.id, reason: `Transfer to ${destination!.name}: ${reason}`, actor });
   return { parcel: row!, transfer: transfer!, sourceHubName: source!.name, destinationHubName: destination!.name };
 }
@@ -261,10 +263,11 @@ interface ScanLogInput {
  * evidence of where a parcel physically was.
  */
 async function logScan(input: ScanLogInput): Promise<HubScanRow> {
-  const [row] = await db
+  const scanId = prefixedId("scn");
+  await db
     .insert(hubScan)
     .values({
-      id: prefixedId("scn"),
+      id: scanId,
       kind: input.kind,
       awb: input.awb ?? null,
       parcelId: input.parcelId ?? null,
@@ -282,8 +285,8 @@ async function logScan(input: ScanLogInput): Promise<HubScanRow> {
       lng: input.lng ?? null,
       clientId: input.clientId ?? null,
       ts: new Date(),
-    })
-    .returning();
+    });
+  const [row] = await db.select().from(hubScan).where(eq(hubScan.id, scanId)).limit(1);
   return row!;
 }
 
@@ -315,10 +318,11 @@ export interface RaiseExceptionInput {
  * this module ends here.
  */
 export async function raiseException(input: RaiseExceptionInput): Promise<ExceptionRow> {
-  const [row] = await db
+  const exceptionId = prefixedId("exc");
+  await db
     .insert(custodyException)
     .values({
-      id: prefixedId("exc"),
+      id: exceptionId,
       kind: input.kind,
       severity: input.severity ?? "medium",
       branchId: input.branchId,
@@ -331,8 +335,8 @@ export async function raiseException(input: RaiseExceptionInput): Promise<Except
       status: "open",
       raisedById: input.actor?.userId ?? null,
       raisedByName: input.actor?.name ?? "system",
-    })
-    .returning();
+    });
+  const [row] = await db.select().from(custodyException).where(eq(custodyException.id, exceptionId)).limit(1);
   await enqueue("custody.exception_raised", {
     exceptionId: row!.id,
     kind: row!.kind,
@@ -387,17 +391,15 @@ export async function resolveException(
   }
 
   const terminal = input.status === "resolved" || input.status === "written_off";
-  const [updated] = await db
-    .update(custodyException)
+  await db.update(custodyException)
     .set({
       status: input.status,
       resolution: input.resolution,
       resolvedAt: terminal ? new Date() : null,
       resolvedByName: terminal ? actor.name : null,
     })
-    .where(eq(custodyException.id, row!.id))
-    .returning();
-  return updated!;
+    .where(eq(custodyException.id, row!.id));
+  return (await db.select().from(custodyException).where(eq(custodyException.id, row!.id)).limit(1))[0]!;
 }
 
 // ------------------------------------------------------------------- bags
@@ -443,10 +445,11 @@ export async function createBag(input: CreateBagInput, actor: Principal): Promis
     }
   }
 
-  const [row] = await db
+  const bagId = prefixedId("bag");
+  await db
     .insert(bag)
     .values({
-      id: prefixedId("bag"),
+      id: bagId,
       code: mintCode("BG"),
       originHubId,
       destHubId: input.destHubId,
@@ -454,8 +457,8 @@ export async function createBag(input: CreateBagInput, actor: Principal): Promis
       status: "open",
       sealNumber: seal,
       createdByName: actor.name,
-    })
-    .returning();
+    });
+  const [row] = await db.select().from(bag).where(eq(bag.id, bagId)).limit(1);
   return row!;
 }
 
