@@ -58,10 +58,11 @@ export async function reload(amount: number, actor: Principal) {
   if (amount !== 2000)
     errors.badRequest("SMS balance reload is currently fixed at 2,000 SMS.");
   return db.transaction(async (tx) => {
-    await tx
-      .insert(smsPlatformBalance)
-      .values({ id: "main", balance: 2000 })
-      .onConflictDoNothing();
+    try {
+      await tx.insert(smsPlatformBalance).values({ id: "main", balance: 2000 });
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    }
     const [current] = await tx
       .select()
       .from(smsPlatformBalance)
@@ -280,10 +281,11 @@ export async function createCampaign(
   if (!recipients.length)
     errors.badRequest("Select at least one valid recipient.");
   return db.transaction(async (tx) => {
-    await tx
-      .insert(smsPlatformBalance)
-      .values({ id: "main", balance: 2000 })
-      .onConflictDoNothing();
+    try {
+      await tx.insert(smsPlatformBalance).values({ id: "main", balance: 2000 });
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    }
     const [current] = await tx
       .select()
       .from(smsPlatformBalance)
