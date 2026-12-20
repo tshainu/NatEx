@@ -225,17 +225,17 @@ export async function createAwbBatches(
 
         const created: AwbBatchWithSeries[] = [];
         for (const draft of drafts) {
-          const [saved] = await tx.insert(awbBatch).values({
+          await tx.insert(awbBatch).values({
             ...draft.row,
             createdById: actor.userId,
             createdByName: actor.name,
             createdAt: new Date(),
-          }).returning();
+          });
+          const saved = (await tx.select().from(awbBatch).where(eq(awbBatch.id, draft.row.id)).limit(1))[0];
           if (!saved) throw new Error("The tracking number batch was not saved.");
-          const [series] = await tx
-            .insert(awbBatchSeries)
-            .values({ batchId: saved.id })
-            .returning({ seriesNumber: awbBatchSeries.seriesNumber });
+          await tx.insert(awbBatchSeries).values({ batchId: saved.id });
+          const series = (await tx.select({ seriesNumber: awbBatchSeries.seriesNumber })
+            .from(awbBatchSeries).where(eq(awbBatchSeries.batchId, saved.id)).limit(1))[0];
           if (!series) throw new Error("The tracking number series number was not saved.");
           for (let start = 0; start < draft.labels.length; start += LABEL_INSERT_CHUNK) {
             await tx.insert(awbBatchLabel).values(
@@ -317,7 +317,7 @@ async function assignAwbBatchInTransaction(
     if ((usage?.usedCount ?? 0) > 0) errors.conflict("A batch with booked or retired tracking numbers cannot be assigned.");
 
     const now = new Date();
-    const [saved] = await tx
+    const updateResult = await tx
       .update(awbBatch)
       .set({
         assignmentStatus: "assigned",
@@ -330,9 +330,10 @@ async function assignAwbBatchInTransaction(
         merchantId: assigneeType === "merchant" ? assigneeId : "",
         merchantName: assigneeType === "merchant" ? assigneeName : "",
       })
-      .where(and(eq(awbBatch.id, batchId), eq(awbBatch.assignmentStatus, "planned")))
-      .returning();
-    if (!saved) errors.conflict("This batch was already assigned. Refresh and try again.");
+      .where(and(eq(awbBatch.id, batchId), eq(awbBatch.assignmentStatus, "planned")));
+    const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+    if (affected === 0) errors.conflict("This batch was already assigned. Refresh and try again.");
+    const saved = (await tx.select().from(awbBatch).where(eq(awbBatch.id, batchId)).limit(1))[0]!;
     const [series] = await tx
       .select({ seriesNumber: awbBatchSeries.seriesNumber })
       .from(awbBatchSeries)
@@ -393,11 +394,11 @@ export async function retireAwbBatch(batchId: string, _actor: Principal) {
   await ensureSeriesNumbers();
   return db.transaction(async (tx) => {
     // Acquire the same write lock as createParcel before reading parcel usage.
-    const [batch] = await tx
+    await tx
       .update(awbBatch)
       .set({ createdAt: sql`${awbBatch.createdAt}` })
-      .where(eq(awbBatch.id, batchId))
-      .returning();
+      .where(eq(awbBatch.id, batchId));
+    const [batch] = await tx.select().from(awbBatch).where(eq(awbBatch.id, batchId)).limit(1);
     if (!batch) errors.notFound("tracking number batch");
     const [series] = await tx
       .select({ seriesNumber: awbBatchSeries.seriesNumber })
@@ -416,15 +417,18 @@ export async function retireAwbBatch(batchId: string, _actor: Principal) {
     if (!unused.length) errors.conflict("This batch has no unused tracking numbers to retire.");
     let retiredCount = 0;
     for (let start = 0; start < unused.length; start += LABEL_INSERT_CHUNK) {
-      const retired = await tx
-        .insert(retiredTrackingNumber)
-        .values(unused.slice(start, start + LABEL_INSERT_CHUNK).map(({ awb }) => ({
-          trackingNumber: awb,
-          reason: `Retired unused label from batch ${batch!.batchCode} (${batch!.id})`,
-        })))
-        .onConflictDoNothing({ target: retiredTrackingNumber.trackingNumber })
-        .returning({ trackingNumber: retiredTrackingNumber.trackingNumber });
-      retiredCount += retired.length;
+      for (const { awb } of unused.slice(start, start + LABEL_INSERT_CHUNK)) {
+        try {
+          await tx.insert(retiredTrackingNumber).values({
+            trackingNumber: awb,
+            reason: `Retired unused label from batch ${batch!.batchCode} (${batch!.id})`,
+          });
+          retiredCount += 1;
+        } catch (error) {
+          const message = errorChainText(error).toLowerCase();
+          if (!message.includes("unique") && !message.includes("duplicate")) throw error;
+        }
+      }
     }
     return {
       batchId: batch!.id,
