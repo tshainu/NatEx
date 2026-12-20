@@ -790,11 +790,11 @@ export async function bulkScanIntoBag(
   const itemCount = live[0]?.value ?? 0;
   const weight = await bagWeight(row!.id);
 
-  const [updated] = await db
+  await db
     .update(bag)
     .set({ itemCount, weightGrams: weight })
-    .where(eq(bag.id, row!.id))
-    .returning();
+    .where(eq(bag.id, row!.id));
+  const updated = (await db.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0];
 
   return { bag: updated!, accepted, duplicates, rejected, itemCount };
 }
@@ -863,11 +863,11 @@ export async function removeFromBag(
     .select({ value: count() })
     .from(bagItem)
     .where(and(eq(bagItem.bagId, row!.id), isNull(bagItem.removedAt)));
-  const [updated] = await db
+  await db
     .update(bag)
     .set({ itemCount: live[0]?.value ?? 0, weightGrams: await bagWeight(row!.id) })
-    .where(eq(bag.id, row!.id))
-    .returning();
+    .where(eq(bag.id, row!.id));
+  const updated = (await db.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0];
 
   return {
     bag: updated!,
@@ -906,7 +906,7 @@ export async function sealBag(
     errors.conflict(`Seal ${seal} is already on live bag ${clash.code}.`, { seal });
   }
 
-  const [updated] = await db
+  const updateResult = await db
     .update(bag)
     .set({
       sealNumber: seal,
@@ -915,10 +915,12 @@ export async function sealBag(
       sealedByName: actor.name,
       weightGrams: await bagWeight(row!.id),
     })
-    .where(and(eq(bag.id, row!.id), eq(bag.status, "open")))
-    .returning();
-  if (!updated) errors.conflict("Bag changed state concurrently. Re-read and retry.");
-  return updated!;
+    .where(and(eq(bag.id, row!.id), eq(bag.status, "open")));
+  const affected = Array.isArray(updateResult)
+    ? updateResult.length
+    : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) errors.conflict("Bag changed state concurrently. Re-read and retry.");
+  return (await db.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0]!;
 }
 
 /** Re-open a sealed bag that has not departed. The broken seal is audited. */
@@ -951,12 +953,10 @@ export async function breakSeal(
     actor,
   });
 
-  const [updated] = await db
-    .update(bag)
+  await db.update(bag)
     .set({ status: "open", sealNumber: null, sealedAt: null, sealedByName: null, tripId: null })
-    .where(eq(bag.id, row!.id))
-    .returning();
-  return updated!;
+    .where(eq(bag.id, row!.id));
+  return (await db.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0]!;
 }
 
 // ------------------------------------------------------------------- trips
