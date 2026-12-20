@@ -76,8 +76,9 @@ export async function attachEmployeeDocument(input: {
   if (!input.storageRef.startsWith(expectedPrefix) || !input.storageRef.endsWith(expectedSuffix) || input.storageRef.length > 300) {
     errors.badRequest("That upload does not belong to this employee or file type.");
   }
-  const [row] = await db.insert(hrEmployeeDocument).values({
-    id: prefixedId("hed"),
+  const documentId = prefixedId("hed");
+  await db.insert(hrEmployeeDocument).values({
+    id: documentId,
     employeeId: input.employeeId,
     category: input.category,
     fileName,
@@ -85,8 +86,8 @@ export async function attachEmployeeDocument(input: {
     sizeBytes: input.sizeBytes,
     storageRef: input.storageRef,
     createdBy: actorId,
-  }).returning();
-  return row!;
+  });
+  return (await db.select().from(hrEmployeeDocument).where(eq(hrEmployeeDocument.id, documentId)).limit(1))[0]!;
 }
 
 export async function listEmployeeDocuments(employeeId: string) {
