@@ -107,8 +107,8 @@ export async function saveApitSchedule(input: { bands: ApitBand[] }) {
   const revision = Number(current.version.match(/(\d+)$/)?.[1] ?? 1) + 1;
   const version = `accountant-v${revision}`;
   const nextId = prefixedId("has");
-  await db.batch([
-    db.insert(hrApitSchedule).values({
+  await db.transaction(async (tx: any) => {
+    await tx.insert(hrApitSchedule).values({
       id: nextId,
       taxYear: current.taxYear,
       version,
@@ -116,9 +116,9 @@ export async function saveApitSchedule(input: { bands: ApitBand[] }) {
       effectiveTo: current.effectiveTo,
       scheduleJson,
       status: "unverified",
-    }),
-    db.update(hrApitSchedule).set({ status: "retired" }).where(eq(hrApitSchedule.id, current.id)),
-  ]);
+    });
+    await tx.update(hrApitSchedule).set({ status: "retired" }).where(eq(hrApitSchedule.id, current.id));
+  });
   const [next] = await db.select().from(hrApitSchedule).where(eq(hrApitSchedule.id, nextId));
   if (!next) throw new Error("The updated APIT schedule could not be loaded.");
   return next;

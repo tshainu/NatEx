@@ -116,7 +116,10 @@ async function issueRecoveryCodes(userId: string): Promise<string[]> {
   const rows = await Promise.all(
     codes.map(async (c) => ({ id: prefixedId("mrc"), userId, codeHash: await fingerprint(normaliseRecovery(c)) })),
   );
-  await db.batch([db.delete(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId)), db.insert(mfaRecoveryCode).values(rows)]);
+  await db.transaction(async (tx: any) => {
+    await tx.delete(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId));
+    await tx.insert(mfaRecoveryCode).values(rows);
+  });
   return codes;
 }
 
@@ -131,7 +134,7 @@ async function acceptTotp(factor: FactorRow, code: string): Promise<void> {
     .update(mfaFactor)
     .set({ lastStep: (hit as { step: number }).step })
     .where(and(eq(mfaFactor.userId, factor.userId), eq(mfaFactor.lastStep, factor.lastStep)));
-  const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+  const affected = Number((Array.isArray(result) ? result[0] : result)?.affectedRows ?? (Array.isArray(result) ? result[0] : result)?.rowsAffected ?? 0);
   if (affected === 0) errors.badRequest("That code was already used. Wait for the next one.", { mfa: "replay" });
 }
 
@@ -162,7 +165,7 @@ export async function verifyChallenge(
     .update(mfaRecoveryCode)
     .set({ usedAt: new Date() })
     .where(and(eq(mfaRecoveryCode.userId, userId), eq(mfaRecoveryCode.codeHash, hash), isNull(mfaRecoveryCode.usedAt)));
-  const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+  const affected = Number((Array.isArray(result) ? result[0] : result)?.affectedRows ?? (Array.isArray(result) ? result[0] : result)?.rowsAffected ?? 0);
   if (affected === 0) errors.badRequest("Incorrect or already-used recovery code.", { mfa: "wrong_recovery" });
   return { method: "recovery", recoveryCodesRemaining: await recoveryRemaining(userId) };
 }
@@ -198,10 +201,10 @@ export async function mfaStatus(userId: string, role: Role) {
 /** Admin reset: the user enrols again at next sign-in. The caller revokes sessions. */
 export async function resetFactor(userId: string): Promise<{ hadFactor: boolean }> {
   const factor = await getFactor(userId);
-  await db.batch([
-    db.delete(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId)),
-    db.delete(mfaFactor).where(eq(mfaFactor.userId, userId)),
-  ]);
+  await db.transaction(async (tx: any) => {
+    await tx.delete(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId));
+    await tx.delete(mfaFactor).where(eq(mfaFactor.userId, userId));
+  });
   return { hadFactor: Boolean(factor) };
 }
 

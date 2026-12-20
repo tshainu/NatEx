@@ -191,9 +191,9 @@ export async function createRateCard(input: { code: string; name: string; placeh
   const now = new Date();
   const children = childRows(versionId, EMPTY_DOC);
   try {
-    await db.batch([
-      db.insert(rateCard).values({ id, code: input.code.trim().toUpperCase(), name: input.name.trim(), placeholder: input.placeholder }),
-      db.insert(rateCardVersion).values({
+    await db.transaction(async (tx: any) => {
+      await tx.insert(rateCard).values({ id, code: input.code.trim().toUpperCase(), name: input.name.trim(), placeholder: input.placeholder });
+      await tx.insert(rateCardVersion).values({
         id: versionId,
         rateCardId: id,
         version: 1,
@@ -202,9 +202,9 @@ export async function createRateCard(input: { code: string; name: string; placeh
         roundingGrams: EMPTY_DOC.roundingGrams,
         updatedAt: now,
         updatedByName: input.actorName,
-      }),
-      db.insert(rateBand).values(children.bands),
-    ]);
+      });
+      await tx.insert(rateBand).values(children.bands);
+    });
   } catch (error) {
     if (isUniqueViolationOn(error, "code")) errors.conflict(`A rate card with code ${input.code.toUpperCase()} already exists.`);
     throw error;
@@ -241,8 +241,8 @@ export async function newDraft(cardId: string, actorName: string) {
   const versionId = prefixedId("rcv");
   const version = Math.max(0, ...versions.map((v) => v.version)) + 1;
   const children = childRows(versionId, doc);
-  await db.batch([
-    db.insert(rateCardVersion).values({
+  await db.transaction(async (tx: any) => {
+    await tx.insert(rateCardVersion).values({
       id: versionId,
       rateCardId: cardId,
       version,
@@ -252,11 +252,11 @@ export async function newDraft(cardId: string, actorName: string) {
       note: doc.note,
       updatedAt: new Date(),
       updatedByName: actorName,
-    }),
-    ...(children.bands.length ? [db.insert(rateBand).values(children.bands)] : []),
-    ...(children.slabs.length ? [db.insert(rateSlab).values(children.slabs)] : []),
-    ...(children.surcharges.length ? [db.insert(rateSurcharge).values(children.surcharges)] : []),
-  ] as unknown as Parameters<typeof db.batch>[0]);
+    });
+    if (children.bands.length) await tx.insert(rateBand).values(children.bands);
+    if (children.slabs.length) await tx.insert(rateSlab).values(children.slabs);
+    if (children.surcharges.length) await tx.insert(rateSurcharge).values(children.surcharges);
+  });
   return getVersion(versionId);
 }
 
@@ -265,11 +265,11 @@ export async function saveDraft(versionId: string, doc: TariffDocument, actorNam
   const v = await versionOrThrow(versionId);
   if (v.status !== "draft") errors.conflict(`Version ${v.version} is ${v.status} and frozen. Open a new draft to change prices.`);
   const children = childRows(versionId, doc);
-  await db.batch([
-    db.delete(rateBand).where(eq(rateBand.versionId, versionId)),
-    db.delete(rateSlab).where(eq(rateSlab.versionId, versionId)),
-    db.delete(rateSurcharge).where(eq(rateSurcharge.versionId, versionId)),
-    db
+  await db.transaction(async (tx: any) => {
+    await tx.delete(rateBand).where(eq(rateBand.versionId, versionId));
+    await tx.delete(rateSlab).where(eq(rateSlab.versionId, versionId));
+    await tx.delete(rateSurcharge).where(eq(rateSurcharge.versionId, versionId));
+    await tx
       .update(rateCardVersion)
       .set({
         volumetricDivisor: doc.volumetricDivisor,
@@ -278,11 +278,11 @@ export async function saveDraft(versionId: string, doc: TariffDocument, actorNam
         updatedAt: new Date(),
         updatedByName: actorName,
       })
-      .where(eq(rateCardVersion.id, versionId)),
-    ...(children.bands.length ? [db.insert(rateBand).values(children.bands)] : []),
-    ...(children.slabs.length ? [db.insert(rateSlab).values(children.slabs)] : []),
-    ...(children.surcharges.length ? [db.insert(rateSurcharge).values(children.surcharges)] : []),
-  ] as unknown as Parameters<typeof db.batch>[0]);
+      .where(eq(rateCardVersion.id, versionId));
+    if (children.bands.length) await tx.insert(rateBand).values(children.bands);
+    if (children.slabs.length) await tx.insert(rateSlab).values(children.slabs);
+    if (children.surcharges.length) await tx.insert(rateSurcharge).values(children.surcharges);
+  });
   const saved = await getVersion(versionId);
   return { ...saved, problems: tariffProblems(saved.version, saved.bands, saved.slabs, saved.surcharges) };
 }
@@ -295,28 +295,28 @@ export async function publishDraft(versionId: string, actorName: string) {
   if (problems.length) errors.badRequest(`This draft cannot be published: ${problems[0]}`, { problems });
   const previous = await activeVersionOf(v.rateCardId);
   const now = new Date();
-  await db.batch([
-    db
+  await db.transaction(async (tx: any) => {
+    await tx
       .update(rateCardVersion)
       .set({ status: "superseded", updatedAt: now })
       .where(and(eq(rateCardVersion.rateCardId, v.rateCardId), eq(rateCardVersion.status, "active"))),
-    db
+    await tx
       .update(rateCardVersion)
       .set({ status: "active", activatedAt: now, updatedAt: now, updatedByName: actorName })
-      .where(eq(rateCardVersion.id, versionId)),
-  ]);
+      .where(eq(rateCardVersion.id, versionId));
+  });
   return { versionId, version: v.version, superseded: previous ? { id: previous.id, version: previous.version } : null };
 }
 
 export async function discardDraft(versionId: string) {
   const v = await versionOrThrow(versionId);
   if (v.status !== "draft") errors.conflict(`Version ${v.version} is ${v.status}; only a draft can be discarded.`);
-  await db.batch([
-    db.delete(rateBand).where(eq(rateBand.versionId, versionId)),
-    db.delete(rateSlab).where(eq(rateSlab.versionId, versionId)),
-    db.delete(rateSurcharge).where(eq(rateSurcharge.versionId, versionId)),
-    db.delete(rateCardVersion).where(eq(rateCardVersion.id, versionId)),
-  ]);
+  await db.transaction(async (tx: any) => {
+    await tx.delete(rateBand).where(eq(rateBand.versionId, versionId));
+    await tx.delete(rateSlab).where(eq(rateSlab.versionId, versionId));
+    await tx.delete(rateSurcharge).where(eq(rateSurcharge.versionId, versionId));
+    await tx.delete(rateCardVersion).where(eq(rateCardVersion.id, versionId));
+  });
   return { versionId, version: v.version, discarded: true };
 }
 
@@ -441,9 +441,9 @@ export async function seedPlaceholderRateCard(): Promise<{ id: string; created: 
   };
   const children = childRows(versionId, doc);
   const now = new Date();
-  await db.batch([
-    db.insert(rateCard).values({ id, code: PLACEHOLDER_CARD_CODE, name: "Pilot placeholder tariff (NOT client-approved)", placeholder: true }),
-    db.insert(rateCardVersion).values({
+  await db.transaction(async (tx: any) => {
+    await tx.insert(rateCard).values({ id, code: PLACEHOLDER_CARD_CODE, name: "Pilot placeholder tariff (NOT client-approved)", placeholder: true });
+    await tx.insert(rateCardVersion).values({
       id: versionId,
       rateCardId: id,
       version: 1,
@@ -454,10 +454,10 @@ export async function seedPlaceholderRateCard(): Promise<{ id: string; created: 
       activatedAt: now,
       updatedAt: now,
       updatedByName: "seed",
-    }),
-    db.insert(rateBand).values(children.bands),
-    db.insert(rateSlab).values(children.slabs),
-    db.insert(rateSurcharge).values(children.surcharges),
-  ]);
+    });
+    await tx.insert(rateBand).values(children.bands);
+    await tx.insert(rateSlab).values(children.slabs);
+    await tx.insert(rateSurcharge).values(children.surcharges);
+  });
   return { id, created: true };
 }

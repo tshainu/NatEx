@@ -83,7 +83,7 @@ async function insertEntry(
   input: Omit<FreightEntryRow, "id" | "code" | "ts"> & { codePrefix: string },
 ): Promise<FreightEntryRow> {
   const { codePrefix, ...values } = input;
-  const { result: [row] } = await insertWithFreshCode(
+  const { result: row } = await insertWithFreshCode(
     "freight_entry",
     () => mintDocumentCode(codePrefix, colomboToday()),
     async (code) => {
@@ -103,7 +103,7 @@ export async function createRetailChargeInTransaction(
   tx: FreightTransaction,
   input: CreateChargeInput,
 ): Promise<{ charge: FreightChargeRow; paidReceipt: FreightEntryRow | null }> {
-  const { result: [charge] } = await insertWithFreshCode(
+  const { result: charge } = await insertWithFreshCode(
     "freight_charge",
     () => mintDocumentCode("FRT", colomboToday()),
     async (code) => {

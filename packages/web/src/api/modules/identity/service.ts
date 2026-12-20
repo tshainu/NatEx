@@ -989,6 +989,7 @@ export async function createBranch(input: {
       lng: input.lngE6 ?? null,
       type: input.type,
       parentHubId: input.parentHubId ?? null,
+      status: "active",
     });
   return (await db.select().from(branch).where(eq(branch.id, branchId)).limit(1))[0]!;
 }
