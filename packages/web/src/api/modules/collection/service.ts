@@ -322,11 +322,10 @@ export async function scanItem(
     return { manifest: row!, item: item!, alreadyScanned: true };
   }
 
-  const [updatedItem] = await db
-    .update(manifestItem)
+  await db.update(manifestItem)
     .set({ scannedAt: new Date(), scannedBy: actor.userId })
-    .where(eq(manifestItem.id, item!.id))
-    .returning();
+    .where(eq(manifestItem.id, item!.id));
+  const updatedItem = (await db.select().from(manifestItem).where(eq(manifestItem.id, item!.id)).limit(1))[0];
 
   const allItems = await db
     .select()
@@ -334,11 +333,10 @@ export async function scanItem(
     .where(eq(manifestItem.manifestId, input.manifestId));
   const scannedCount = allItems.filter((i) => i.scannedAt !== null).length;
 
-  const [updatedManifest] = await db
-    .update(manifest)
+  await db.update(manifest)
     .set({ scannedCount, status: "in_progress" })
-    .where(eq(manifest.id, input.manifestId))
-    .returning();
+    .where(eq(manifest.id, input.manifestId));
+  const updatedManifest = (await db.select().from(manifest).where(eq(manifest.id, input.manifestId)).limit(1))[0];
 
   return { manifest: updatedManifest!, item: updatedItem!, alreadyScanned: false };
 }
@@ -416,8 +414,7 @@ export async function handoverManifest(
     }
   }
 
-  const [updated] = await db
-    .update(manifest)
+  await db.update(manifest)
     .set({
       status: "handed_over",
       handedOverAt: new Date(),
@@ -426,8 +423,8 @@ export async function handoverManifest(
       scannedCount: scanned.length,
       autoKey: null,
     })
-    .where(eq(manifest.id, input.manifestId))
-    .returning();
+    .where(eq(manifest.id, input.manifestId));
+  const updated = (await db.select().from(manifest).where(eq(manifest.id, input.manifestId)).limit(1))[0];
 
   await enqueue("manifest.handed_over", {
     manifestId: row!.id,
