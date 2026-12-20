@@ -10,7 +10,6 @@ import { Button } from "../../../components/natex/button";
 import { apiMessage, orpc } from "../../../lib/api";
 import { money, plural } from "../../../lib/format";
 import { useColors } from "../../../hooks/use-colors";
-import { useRiderRun } from "../../../hooks/use-rider-run";
 import DraggableFlatList, { type RenderItemParams } from "react-native-draggable-flatlist";
 
 type ReorderItem = {
@@ -29,8 +28,6 @@ export default function MyRunSheetDetailScreen() {
   const { id: rawId } = useLocalSearchParams<{ id: string }>();
   const id = String(rawId);
   const detail = useQuery({ ...orpc.delivery.runsheetGet.queryOptions({ input: { runsheetId: id } }), retry: false });
-  const current = useRiderRun();
-  const currentId = current.data?.run?.runsheet.id;
   const [orderedItems, setOrderedItems] = React.useState<ReorderItem[]>([]);
   const [orderChanged, setOrderChanged] = React.useState(false);
   const [orderError, setOrderError] = React.useState<string | null>(null);
@@ -60,7 +57,9 @@ export default function MyRunSheetDetailScreen() {
   if (detail.isError || !detail.data) return <Screen><ScreenHeader title="My Run Sheet" /><Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{apiMessage(detail.error, "Could not load this run sheet.")}</Body></Panel></Screen>;
 
   const run = detail.data.runsheet;
-  const canAct = currentId === run.id && run.status === "dispatched";
+  // This detail route is already scoped to a specific runsheet. Do not use
+  // the legacy single-run hook to make secondary dispatched runs read-only.
+  const canAct = run.status === "dispatched";
   const pendingItems = orderedItems.filter((item) => item.state === "pending");
   function movePending(itemId: string, direction: -1 | 1) {
     const currentIndex = orderedItems.findIndex((item) => item.id === itemId);
@@ -79,7 +78,7 @@ export default function MyRunSheetDetailScreen() {
   return <Screen refreshing={detail.isRefetching} onRefresh={() => void detail.refetch()}>
     <ScreenHeader title={run.code} subtitle={`${run.runDate} · ${detail.data.hubName ?? run.hubId}`} />
     <Card style={{ borderColor: run.status === "dispatched" ? colors.primary : colors.border, borderWidth: 1 }}><StatusPill status={run.status} /><Title>{plural(detail.data.items.length, "parcel")}</Title><Small>{run.riderName}</Small><ViewRow><Badge>{`${money(detail.data.cash.expectedCents)} COD expected`}</Badge><Badge>{`${money(detail.data.freightCash.expectedCents)} delivery expected`}</Badge></ViewRow></Card>
-    {!canAct && run.status === "dispatched" ? <Panel style={{ borderColor: colors.statusMoving }}><Body>This run is not the active delivery workspace on this phone. Open today’s active run from Delivery to perform parcel tasks.</Body></Panel> : null}
+    {!canAct && run.status !== "dispatched" ? <Panel style={{ borderColor: colors.statusMoving }}><Body>This run is not dispatched yet. Delivery actions become available after the hub dispatches it.</Body></Panel> : null}
     {canAct && pendingItems.length > 1 ? <Card style={styles.orderCard}><Label>ROUTE ORDER</Label><Small>Use the arrows to arrange pending parcels, then save the order.</Small><Button title="Save order" loading={saveOrder.isPending} disabled={!orderChanged} onPress={() => saveOrder.mutate({ runsheetId: run.id, itemIds: pendingItems.map((item) => item.id) })} /><Button title="Discard changes" variant="ghost" disabled={!orderChanged || saveOrder.isPending} onPress={() => { setOrderedItems(detail.data!.items); setOrderChanged(false); }} /></Card> : null}
     {orderError ? <Panel style={{ borderColor: colors.statusWarn }}><Body color={colors.statusWarn}>{orderError}</Body></Panel> : null}
     <Section><Label>DELIVERY TASKS</Label>{orderedItems.length === 0 ? <Empty title="No parcels on this run" detail="The hub has not added stops to this runsheet." /> : <DraggableFlatList
@@ -88,7 +87,7 @@ export default function MyRunSheetDetailScreen() {
       scrollEnabled={false}
       activationDistance={8}
       onDragEnd={({ data }) => { setOrderedItems(data); setOrderChanged(true); }}
-      renderItem={({ item, drag, isActive }: RenderItemParams<ReorderItem>) => <Card onPress={canAct ? () => router.push(`/(rider)/stop/${item.awb}`) : undefined} onLongPress={canAct && item.state === "pending" ? drag : undefined} accessibilityLabel={`Open ${item.awb}`} style={isActive ? { borderColor: colors.primary, borderWidth: 2 } : undefined}><ViewRow><View style={styles.flex}><Title>{item.consigneeName}</Title><Small>{item.seq}. {item.awb}</Small><Small>{item.destAddress}</Small><Small color={item.freightAmountCents > 0 ? colors.statusWarn : colors.mutedForeground}>{item.codAmountCents > 0 ? `COD ${money(item.codAmountCents)}` : item.freightAmountCents > 0 ? `Delivery charge due ${money(item.freightAmountCents)}` : "Prepaid"}{item.codAmountCents > 0 && item.freightAmountCents > 0 ? ` · Delivery charge due ${money(item.freightAmountCents)}` : ""}</Small></View><View style={styles.right}><Badge tone={item.state === "delivered" ? "good" : item.state === "failed" ? "warn" : "muted"}>{item.state}</Badge>{canAct && item.state === "pending" ? <Small color={colors.primary}>Hold and drag</Small> : null}</View></ViewRow>{canAct ? <Small color={colors.primary}>Open delivery task</Small> : null}</Card>}
+      renderItem={({ item, drag, isActive }: RenderItemParams<ReorderItem>) => <Card onPress={canAct ? () => router.push({ pathname: "/(rider)/stop/[awb]", params: { awb: item.awb, runsheetId: run.id } }) : undefined} onLongPress={canAct && item.state === "pending" ? drag : undefined} accessibilityLabel={`Open ${item.awb}`} style={isActive ? { borderColor: colors.primary, borderWidth: 2 } : undefined}><ViewRow><View style={styles.flex}><Title>{item.consigneeName}</Title><Small>{item.seq}. {item.awb}</Small><Small>{item.destAddress}</Small><Small color={item.freightAmountCents > 0 ? colors.statusWarn : colors.mutedForeground}>{item.codAmountCents > 0 ? `COD ${money(item.codAmountCents)}` : item.freightAmountCents > 0 ? `Delivery charge due ${money(item.freightAmountCents)}` : "Prepaid"}{item.codAmountCents > 0 && item.freightAmountCents > 0 ? ` · Delivery charge due ${money(item.freightAmountCents)}` : ""}</Small></View><View style={styles.right}><Badge tone={item.state === "delivered" ? "good" : item.state === "failed" ? "warn" : "muted"}>{item.state}</Badge>{canAct && item.state === "pending" ? <Small color={colors.primary}>Hold and drag</Small> : null}</View></ViewRow>{canAct ? <Small color={colors.primary}>Open delivery task</Small> : null}</Card>}
     />}</Section>
   </Screen>;
 }

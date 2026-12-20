@@ -421,7 +421,7 @@ function RunsheetDrawer({
   const [force, setForce] = React.useState(false);
   const [closeNotes, setCloseNotes] = React.useState("");
   const [cancelReason, setCancelReason] = React.useState("");
-  const [returnTargetStatus, setReturnTargetStatus] = React.useState<"AtOriginHub" | "AtDestHub">("AtDestHub");
+  const [returnTargetStatus, setReturnTargetStatus] = React.useState<"AtOriginHub" | "AtDestHub" | "DeliveryAttempted">("AtDestHub");
   const [returnReason, setReturnReason] = React.useState("");
   const [physicalVerified, setPhysicalVerified] = React.useState(false);
   // Frozen when the confirm opens: the refetch after a force-close empties the
@@ -433,6 +433,8 @@ function RunsheetDrawer({
   const [transferDate, setTransferDate] = React.useState("");
   const [transferTargetId, setTransferTargetId] = React.useState("");
   const [transferReason, setTransferReason] = React.useState("");
+  const [transferReturnStatus, setTransferReturnStatus] = React.useState<"AtOriginHub" | "AtDestHub" | "DeliveryAttempted">("AtDestHub");
+  const [transferReturnReason, setTransferReturnReason] = React.useState("");
 
   React.useEffect(() => {
     setError(null);
@@ -454,6 +456,8 @@ function RunsheetDrawer({
     setTransferDate("");
     setTransferTargetId("");
     setTransferReason("");
+    setTransferReturnStatus("AtDestHub");
+    setTransferReturnReason("");
   }, [runsheetId]);
 
   const isDraft = sheet?.status === "draft";
@@ -664,6 +668,8 @@ function RunsheetDrawer({
                       setTransferRiderId("");
                       setTransferDate(sheet.runDate);
                       setTransferReason("");
+                      setTransferReturnStatus("AtDestHub");
+                      setTransferReturnReason("");
                       setConfirm({ transfer: stop.awb });
                     }}
                     returnable={isDispatched && stop.state === "pending"}
@@ -1027,10 +1033,11 @@ function RunsheetDrawer({
               <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950">
                 Use this only after a Hub Manager has physically verified that the parcel is back at the hub. The parcel is not deleted; its custody event and runsheet history are retained.
               </p>
-              <Field label="Verified hub status" hint="The server checks this against the status immediately before dispatch.">
-                <Select value={returnTargetStatus} onChange={(e) => setReturnTargetStatus(e.target.value as "AtOriginHub" | "AtDestHub")}>
-                  <option value="AtOriginHub">At origin hub</option>
-                  <option value="AtDestHub">At destination hub</option>
+                <Field label="Verified previous parcel state" hint="Choose the state immediately before this dispatch; the server checks it against the append-only parcel history.">
+                  <Select value={returnTargetStatus} onChange={(e) => setReturnTargetStatus(e.target.value as "AtOriginHub" | "AtDestHub" | "DeliveryAttempted")}>
+                    <option value="AtOriginHub">At origin hub</option>
+                    <option value="AtDestHub">At destination hub</option>
+                    <option value="DeliveryAttempted">Delivery attempted</option>
                 </Select>
               </Field>
               <Field label="Physical verification reason" hint="Required; at least 10 characters.">
@@ -1047,11 +1054,11 @@ function RunsheetDrawer({
             onOpenChange={(o) => !o && setConfirm(null)}
             title={isDispatched ? "Transfer dispatched stop" : "Transfer pending stop"}
             description={typeof confirm === "object" && confirm !== null && "transfer" in confirm ? confirm.transfer : undefined}
-            footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirm(null)} disabled={transfer.isPending}>Cancel</Button><Button pending={transfer.isPending} disabled={!transferDate || (transferType === "rider" && !transferRiderId) || transferReason.trim().length < 10} onClick={() => { if (typeof confirm === "object" && confirm !== null && "transfer" in confirm) transfer.mutate({ sourceRunsheetId: sheet.id, awb: confirm.transfer, transferType, targetRiderId: transferType === "rider" ? transferRiderId : sheet.riderId, targetRunDate: transferDate, targetRunsheetId: transferTargetId || undefined, reason: transferReason.trim() }); }}><ArrowRightLeft aria-hidden /> Confirm transfer</Button></div>}
+            footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirm(null)} disabled={transfer.isPending}>Cancel</Button><Button pending={transfer.isPending} disabled={!transferDate || (transferType === "rider" && !transferRiderId) || transferReason.trim().length < 10 || (isDispatched && transferReturnReason.trim().length < 10)} onClick={() => { if (typeof confirm === "object" && confirm !== null && "transfer" in confirm) transfer.mutate({ sourceRunsheetId: sheet.id, awb: confirm.transfer, transferType, targetRiderId: transferType === "rider" ? transferRiderId : sheet.riderId, targetRunDate: transferDate, targetRunsheetId: transferTargetId || undefined, reason: transferReason.trim(), returnTargetStatus: isDispatched ? transferReturnStatus : undefined, returnReason: isDispatched ? transferReturnReason.trim() : undefined }); }}><ArrowRightLeft aria-hidden /> Confirm transfer</Button></div>}
           >
             <div className="space-y-3 text-[13px]">
               <p className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sky-950">The original stop remains recorded as removed and the transfer is audited. A new draft runsheet is created for the target.</p>
-              {isDispatched ? <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950">This stop is already with the rider. It must first be physically returned and recorded through Take off runsheet before the transfer can be completed.</p> : null}
+              {isDispatched ? <><p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950">This stop is already with the rider. Confirm the physical return below; the system will record the return, mark the source stop inactive, and create the target draft in one guarded workflow.</p><Field label="Verified previous parcel state"><Select value={transferReturnStatus} onChange={(e) => setTransferReturnStatus(e.target.value as "AtOriginHub" | "AtDestHub" | "DeliveryAttempted")}><option value="AtOriginHub">At origin hub</option><option value="AtDestHub">At destination hub</option><option value="DeliveryAttempted">Delivery attempted</option></Select></Field><Field label="Physical return verification" hint="Required; at least 10 characters."><Textarea value={transferReturnReason} onChange={(e) => setTransferReturnReason(e.target.value)} rows={3} placeholder="Parcel physically returned and checked at the destination hub before transfer." /></Field></> : null}
               <Field label="Transfer option"><Select value={transferType} onChange={(e) => setTransferType(e.target.value as "rider" | "date")}><option value="rider">Another rider's runsheet</option><option value="date">Another date, same rider</option></Select></Field>
               {transferType === "rider" ? <Field label="Target rider"><Select value={transferRiderId} onChange={(e) => { setTransferRiderId(e.target.value); setTransferTargetId(""); }}><option value="">Select a rider</option>{(riders.data ?? []).filter((r) => r.id !== sheet.riderId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field> : null}
               <Field label="Target date"><Input type="date" value={transferDate} onChange={(e) => { setTransferDate(e.target.value); setTransferTargetId(""); }} /></Field>

@@ -1212,25 +1212,53 @@ export interface TransferRunsheetStopInput {
   targetRunDate: string;
   targetRunsheetId?: string;
   reason: string;
+  returnTargetStatus?: "AtOriginHub" | "AtDestHub" | "DeliveryAttempted";
+  returnReason?: string;
 }
 
-/** Move a pending draft stop atomically while retaining the original item and a transfer ledger row. */
+/** Move a pending stop while retaining the original item and a transfer ledger row. */
 export async function transferRunsheetStop(input: TransferRunsheetStopInput, actor: Principal) {
-  const source = await getRunsheet(input.sourceRunsheetId);
+  let source = await getRunsheet(input.sourceRunsheetId);
   if (!source) errors.notFound(`Runsheet ${input.sourceRunsheetId}`);
   assertRunsheetVisible(source!, actor);
-  if (source!.status !== "draft") errors.conflict(`Runsheet ${source!.code} is ${source!.status}. Return the parcel to the verified hub first, then transfer it from the draft run.`);
+  const wasDispatched = source!.status === "dispatched";
+  if (source!.status !== "draft" && !wasDispatched) errors.conflict(`Runsheet ${source!.code} is ${source!.status} and cannot transfer a stop.`);
   if (input.reason.trim().length < 10) errors.badRequest("A transfer reason is required (at least 10 characters).");
   if (input.transferType === "rider" && !input.targetRiderId) errors.badRequest("Choose the target rider.");
+  if (wasDispatched && (!input.returnTargetStatus || !input.returnReason || input.returnReason.trim().length < 10)) {
+    errors.badRequest("A dispatched stop requires verified hub status and a physical return reason before transfer.");
+  }
   const riderId = input.transferType === "rider" ? input.targetRiderId! : source!.riderId;
   const rider = await getUserById(riderId);
   if (!rider || !rider.roles.includes("rider")) errors.badRequest("The selected account is not an eligible rider.");
   if (rider!.status !== "active") errors.badRequest("The selected rider is not active.");
   if (rider!.branchId !== source!.branchId) errors.forbidden("The target rider must belong to the same accountable branch.");
 
+  let sourceItemId: string | undefined;
+  if (wasDispatched) {
+    const [pending] = await db.select({ id: runsheetItem.id }).from(runsheetItem).where(and(
+      eq(runsheetItem.runsheetId, source!.id),
+      eq(runsheetItem.awb, input.awb),
+      eq(runsheetItem.state, "pending"),
+    )).limit(1);
+    if (!pending) errors.conflict(`${input.awb} is not a pending stop on ${source!.code}.`);
+    sourceItemId = pending!.id;
+    const returned = await returnDispatchedStopToHub({
+      runsheetId: source!.id,
+      awb: input.awb,
+      targetStatus: input.returnTargetStatus!,
+      reason: input.returnReason!.trim(),
+    }, actor);
+    source = returned.runsheet;
+  }
+
   return db.transaction(async (tx) => {
-    const [sourceItem] = await tx.select().from(runsheetItem).where(and(eq(runsheetItem.runsheetId, source!.id), eq(runsheetItem.awb, input.awb), eq(runsheetItem.state, "pending"))).limit(1);
+    const [sourceItem] = await tx.select().from(runsheetItem).where(wasDispatched
+      ? eq(runsheetItem.id, sourceItemId!)
+      : and(eq(runsheetItem.runsheetId, source!.id), eq(runsheetItem.awb, input.awb), eq(runsheetItem.state, "pending"))
+    ).limit(1);
     if (!sourceItem) errors.conflict(`${input.awb} is not a pending stop on ${source!.code}.`);
+    if (wasDispatched && sourceItem!.state !== "removed") errors.conflict(`${input.awb} was not recorded as returned before transfer.`);
     const [parcelRow] = await tx.select().from(parcel).where(eq(parcel.id, sourceItem!.parcelId)).limit(1);
     if (!parcelRow) errors.notFound(`Parcel ${input.awb}`);
     const claims = await tx.select({ runsheetId: runsheet.id, state: runsheetItem.state }).from(runsheetItem).innerJoin(runsheet, eq(runsheet.id, runsheetItem.runsheetId)).where(and(eq(runsheetItem.parcelId, sourceItem!.parcelId), inArray(runsheet.status, ["draft", "dispatched"])));
@@ -1251,9 +1279,11 @@ export async function transferRunsheetStop(input: TransferRunsheetStopInput, act
     const targetItemId = prefixedId("rsi");
     const [lastStop] = await tx.select({ seq: runsheetItem.seq }).from(runsheetItem).where(eq(runsheetItem.runsheetId, target!.id)).orderBy(desc(runsheetItem.seq)).limit(1);
     await tx.insert(runsheetItem).values({ id: targetItemId, runsheetId: target!.id, parcelId: sourceItem!.parcelId, awb: sourceItem!.awb, seq: (lastStop?.seq ?? 0) + 1, state: "pending", attemptNo: sourceItem!.attemptNo, consigneeName: sourceItem!.consigneeName, consigneePhone: sourceItem!.consigneePhone, destAddress: sourceItem!.destAddress, destLat: sourceItem!.destLat, destLng: sourceItem!.destLng, codAmountCents: sourceItem!.codAmountCents, freightAmountCents: sourceItem!.freightAmountCents, freightPayer: sourceItem!.freightPayer });
-    const [removed] = await tx.update(runsheetItem).set({ state: "removed" }).where(and(eq(runsheetItem.id, sourceItem!.id), eq(runsheetItem.state, "pending"))).returning();
-    if (!removed) errors.conflict(`${input.awb} changed concurrently; refresh and retry.`);
-    const [sourceUpdated] = await tx.update(runsheet).set({ plannedCount: Math.max(0, source!.plannedCount - 1), codExpectedCents: Math.max(0, source!.codExpectedCents - sourceItem!.codAmountCents), freightExpectedCents: Math.max(0, source!.freightExpectedCents - sourceItem!.freightAmountCents), optimisedAt: null }).where(eq(runsheet.id, source!.id)).returning();
+    if (!wasDispatched) {
+      const [removed] = await tx.update(runsheetItem).set({ state: "removed" }).where(and(eq(runsheetItem.id, sourceItem!.id), eq(runsheetItem.state, "pending"))).returning();
+      if (!removed) errors.conflict(`${input.awb} changed concurrently; refresh and retry.`);
+    }
+    const sourceUpdated = wasDispatched ? source! : (await tx.update(runsheet).set({ plannedCount: Math.max(0, source!.plannedCount - 1), codExpectedCents: Math.max(0, source!.codExpectedCents - sourceItem!.codAmountCents), freightExpectedCents: Math.max(0, source!.freightExpectedCents - sourceItem!.freightAmountCents), optimisedAt: null }).where(eq(runsheet.id, source!.id)).returning())[0];
     const [targetUpdated] = await tx.update(runsheet).set({ plannedCount: target!.plannedCount + 1, codExpectedCents: target!.codExpectedCents + sourceItem!.codAmountCents, freightExpectedCents: target!.freightExpectedCents + sourceItem!.freightAmountCents, optimisedAt: null }).where(and(eq(runsheet.id, target!.id), eq(runsheet.status, "draft"))).returning();
     if (!targetUpdated) errors.conflict("The target runsheet changed concurrently; refresh and retry.");
     await tx.insert(runsheetTransfer).values({ id: prefixedId("rst"), parcelId: parcelRow!.id, awb: parcelRow!.awb, sourceRunsheetId: source!.id, sourceRunsheetItemId: sourceItem!.id, targetRunsheetId: target!.id, targetRunsheetItemId: targetItemId, transferType: input.transferType, reason: input.reason.trim(), actorId: actor.userId, actorName: actor.name, actorRole: actor.role });
@@ -1262,7 +1292,7 @@ export async function transferRunsheetStop(input: TransferRunsheetStopInput, act
 }
 
 export async function returnDispatchedStopToHub(
-  input: { runsheetId: string; awb: string; targetStatus: "AtOriginHub" | "AtDestHub"; reason: string },
+  input: { runsheetId: string; awb: string; targetStatus: "AtOriginHub" | "AtDestHub" | "DeliveryAttempted"; reason: string },
   actor: Principal,
 ): Promise<{ runsheet: RunsheetRow; returned: true; parcelStatus: string }> {
   const sheet = await getRunsheet(input.runsheetId);

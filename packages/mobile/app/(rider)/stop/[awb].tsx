@@ -44,14 +44,20 @@ const RELATIONS: Relation[] = ["self", "family", "neighbour", "security", "recep
 const FREIGHT_METHODS: FreightMethod[] = ["cash", "bank_transfer", "qr", "card"];
 
 export default function StopScreen() {
-  const { awb: raw } = useLocalSearchParams<{ awb: string }>();
+  const { awb: raw, runsheetId: rawRunsheetId } = useLocalSearchParams<{ awb: string; runsheetId?: string }>();
   const awb = String(raw).toUpperCase();
+  const runsheetId = rawRunsheetId ? String(rawRunsheetId) : null;
   const colors = useColors();
   const runQuery = useRiderRun();
+  const selectedRunQuery = useQuery({
+    ...orpc.delivery.runsheetGet.queryOptions({ input: { runsheetId: runsheetId ?? "" } }),
+    enabled: !!runsheetId,
+    retry: false,
+  });
   const box = useOutbox();
   const [mode, setMode] = React.useState<Mode>("view");
 
-  const run = runQuery.data?.run ?? null;
+  const run = selectedRunQuery.data ?? runQuery.data?.run ?? null;
   const stop = run?.items.find((i) => i.awb === awb) ?? null;
   const { view, entry } = stop ? stopView(stop, box.entries) : { view: null, entry: null };
   const dispatched = run?.runsheet.status === "dispatched";
@@ -68,7 +74,7 @@ export default function StopScreen() {
     return (
       <Screen>
         <ScreenHeader title={awb} subtitle="Stop" />
-        {runQuery.isPending ? (
+        {runQuery.isPending || selectedRunQuery.isPending ? (
           <Small>Loading…</Small>
         ) : (
           <Empty title="This parcel is not on your run" detail="It may have been removed or reassigned by the hub." />
@@ -91,7 +97,7 @@ export default function StopScreen() {
   );
 
   return (
-    <Screen footer={footer} refreshing={runQuery.isRefetching} onRefresh={() => void runQuery.refetch()}>
+    <Screen footer={footer} refreshing={runQuery.isRefetching || selectedRunQuery.isRefetching} onRefresh={() => { void runQuery.refetch(); if (runsheetId) void selectedRunQuery.refetch(); }}>
       <ScreenHeader
         title={stop.consigneeName}
         subtitle={`Stop ${stop.seq} · ${awb}`}

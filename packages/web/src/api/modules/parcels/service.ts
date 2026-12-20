@@ -1826,7 +1826,7 @@ export async function transitionParcel(
 export async function returnOutForDeliveryToHub(
   input: {
     awbOrId: string;
-    targetStatus: "AtOriginHub" | "AtDestHub";
+    targetStatus: "AtOriginHub" | "AtDestHub" | "DeliveryAttempted";
     runsheetCode: string;
     reason: string;
   },
@@ -1844,31 +1844,34 @@ export async function returnOutForDeliveryToHub(
   if (row!.status !== "OutForDelivery") {
     errors.conflict(`${row!.awb} is ${row!.status}; only an OutForDelivery stop can be returned.`);
   }
-  if (lastEvent?.fromStatus !== input.targetStatus) {
-    errors.conflict(`${row!.awb} was dispatched from ${lastEvent?.fromStatus ?? "an unknown hub state"}; confirm that previous hub state instead.`, {
-      previousStatus: lastEvent?.fromStatus ?? null,
-      requestedStatus: input.targetStatus,
+  const auditedPreviousStatus = lastEvent?.fromStatus;
+  if (!auditedPreviousStatus || !["AtOriginHub", "AtDestHub", "DeliveryAttempted"].includes(auditedPreviousStatus)) {
+    errors.conflict(`${row!.awb} has no supported audited pre-dispatch state; transfer cannot proceed safely.`, {
+      previousStatus: auditedPreviousStatus ?? null,
     });
   }
+  // The append-only event history is authoritative. Do not let a stale or
+  // incorrectly selected UI value block a valid audited return.
+  const targetStatus = auditedPreviousStatus as "AtOriginHub" | "AtDestHub" | "DeliveryAttempted";
 
   const result = await db.transaction(async (tx): Promise<TransitionResult> => {
     const [latest] = await tx.select().from(parcel).where(eq(parcel.id, row!.id)).limit(1);
     if (!latest) errors.notFound(`Parcel ${input.awbOrId}`);
     if (latest!.status !== "OutForDelivery") errors.conflict(`${row!.awb} changed state; refresh and retry.`);
-    const [updated] = await tx.update(parcel).set({ status: input.targetStatus, updatedAt: new Date() })
+    const [updated] = await tx.update(parcel).set({ status: targetStatus, updatedAt: new Date() })
       .where(and(eq(parcel.id, row!.id), eq(parcel.status, "OutForDelivery"))).returning();
     if (!updated) errors.conflict(`${row!.awb} changed state; refresh and retry.`);
     const event = await appendParcelEvent({
       parcelId: row!.id,
       fromStatus: "OutForDelivery",
-      toStatus: input.targetStatus,
+      toStatus: targetStatus,
       actor,
       notes: `Returned from runsheet ${input.runsheetCode} after physical hub verification: ${input.reason.trim()}`,
     }, tx);
     return { parcel: updated!, event, deduped: false };
   });
   await enqueue("parcel.status_changed", {
-    parcelId: row!.id, awb: row!.awb, from: "OutForDelivery", to: input.targetStatus,
+    parcelId: row!.id, awb: row!.awb, from: "OutForDelivery", to: targetStatus,
     consigneePhone: row!.consigneePhone,
   });
   return result;

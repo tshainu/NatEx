@@ -175,7 +175,7 @@ export const runsheetReturnToHub = transportProc
   .input(z.object({
     runsheetId: z.string().min(1),
     awb,
-    targetStatus: z.enum(["AtOriginHub", "AtDestHub"]),
+    targetStatus: z.enum(["AtOriginHub", "AtDestHub", "DeliveryAttempted"]),
     reason: z.string().trim().min(10).max(500),
   }))
   .handler(({ input, context }) => mutate(
@@ -199,6 +199,8 @@ export const runsheetTransfer = transportProc
     targetRunDate: runDate,
     targetRunsheetId: z.string().min(1).optional(),
     reason: z.string().trim().min(10).max(500),
+    returnTargetStatus: z.enum(["AtOriginHub", "AtDestHub", "DeliveryAttempted"]).optional(),
+    returnReason: z.string().trim().min(10).max(500).optional(),
   }))
   .handler(({ input, context }) => mutate(context, input, {
     route: "delivery.runsheetTransfer",

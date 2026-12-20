@@ -94,6 +94,12 @@ export default function RiderDeliveriesScreen() {
         right={run ? <LifecyclePill status={run.runsheet.status} /> : undefined}
       />
 
+      <Button
+        title="View all dispatched runsheets"
+        variant="secondary"
+        onPress={() => router.push("/(rider)/my-runsheets")}
+      />
+
       <SyncStrip resolvedDeliveredAwbs={serverDeliveredAwbs} />
 
       {runQuery.data?.fromCache ? (
