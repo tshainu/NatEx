@@ -2641,7 +2641,7 @@ export async function recordFailure(
         }
       }
 
-      [attempt] = await tx.insert(deliveryAttempt).values({
+      await tx.insert(deliveryAttempt).values({
         id: attemptId,
         parcelId: p!.id,
         awb: p!.awb,
@@ -2660,23 +2660,34 @@ export async function recordFailure(
         clientId: input.clientId ?? null,
         clientTs: input.clientTs ?? null,
         ts: now,
-      }).returning();
+      });
+      [attempt] = await tx.select().from(deliveryAttempt).where(eq(deliveryAttempt.id, attemptId)).limit(1);
 
       if (reason.countsAsAttempt) await incrementDeliveryAttempts(p!.id, tx);
 
       if (currentItem && currentRun) {
-        const [settled] = await tx.update(runsheetItem).set({
+        const settleResult = await tx.update(runsheetItem).set({
           state: "failed",
           attemptNo,
           settledAt: now,
-        }).where(and(eq(runsheetItem.id, currentItem.id), eq(runsheetItem.state, "pending"))).returning({ id: runsheetItem.id });
+        }).where(and(eq(runsheetItem.id, currentItem.id), eq(runsheetItem.state, "pending")));
+        const settled = Array.isArray(settleResult)
+          ? settleResult[0]
+          : Number(settleResult?.affectedRows ?? 0) > 0
+            ? (await tx.select({ id: runsheetItem.id }).from(runsheetItem).where(eq(runsheetItem.id, currentItem.id)).limit(1))[0]
+            : undefined;
         if (!settled) errors.conflict("The delivery stop was already settled. Refresh the run.");
 
-        const [updatedRun] = await tx.update(runsheet).set({
+        const runUpdateResult = await tx.update(runsheet).set({
           failedCount: currentRun.failedCount + 1,
           codExpectedCents: Math.max(0, currentRun.codExpectedCents - currentItem.codAmountCents),
           freightExpectedCents: Math.max(0, currentRun.freightExpectedCents - currentItem.freightAmountCents),
-        }).where(and(eq(runsheet.id, currentRun.id), eq(runsheet.status, "dispatched"))).returning({ id: runsheet.id });
+        }).where(and(eq(runsheet.id, currentRun.id), eq(runsheet.status, "dispatched")));
+        const updatedRun = Array.isArray(runUpdateResult)
+          ? runUpdateResult[0]
+          : Number(runUpdateResult?.affectedRows ?? 0) > 0
+            ? (await tx.select({ id: runsheet.id }).from(runsheet).where(eq(runsheet.id, currentRun.id)).limit(1))[0]
+            : undefined;
         if (!updatedRun) errors.conflict("The dispatched runsheet changed before the failure was recorded.");
       }
 
@@ -2708,7 +2719,7 @@ export async function recordFailure(
         deferNdr = true;
       } else if (canStartRetryWindow && currentCase?.state === "open" && currentCase.expiresAt.getTime() > now.getTime()) {
         retryUntil = currentCase.expiresAt;
-        const [updatedCase] = await tx.update(deliveryRetryCase).set({
+        const retryUpdateResult = await tx.update(deliveryRetryCase).set({
           latestAttemptId: attemptId,
           activeRiderId: currentRun?.riderId ?? actor.userId,
           runsheetId: item!.runsheetId,
@@ -2723,7 +2734,12 @@ export async function recordFailure(
           eq(deliveryRetryCase.id, currentCase.id),
           eq(deliveryRetryCase.state, "open"),
           gt(deliveryRetryCase.expiresAt, now),
-        )).returning({ id: deliveryRetryCase.id });
+        ));
+        const updatedCase = Array.isArray(retryUpdateResult)
+          ? retryUpdateResult[0]
+          : Number(retryUpdateResult?.affectedRows ?? 0) > 0
+            ? (await tx.select({ id: deliveryRetryCase.id }).from(deliveryRetryCase).where(eq(deliveryRetryCase.id, currentCase.id)).limit(1))[0]
+            : undefined;
         if (!updatedCase) errors.conflict("The retry window changed before this failure was recorded. Refresh and try again.");
         activeRetryCaseId = currentCase.id;
         deferNdr = true;
@@ -2883,14 +2899,19 @@ export async function processExpiredRiderRetryCases(limit = 25): Promise<number>
 
   let completed = 0;
   for (const candidate of due) {
-    const [claimed] = await db.update(deliveryRetryCase).set({
+    const claimResult = await db.update(deliveryRetryCase).set({
       state: "escalating",
       escalatingAt: now,
       updatedAt: now,
     }).where(and(
       eq(deliveryRetryCase.id, candidate.id),
       dueCondition,
-    )).returning();
+    ));
+    const claimed = Array.isArray(claimResult)
+      ? claimResult[0]
+      : Number(claimResult?.affectedRows ?? 0) > 0
+        ? (await db.select().from(deliveryRetryCase).where(eq(deliveryRetryCase.id, candidate.id)).limit(1))[0]
+        : undefined;
     if (!claimed) continue;
 
     try {
