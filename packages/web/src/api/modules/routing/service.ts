@@ -2,7 +2,7 @@ import { count, eq, inArray } from "drizzle-orm";
 import { db } from "../../database";
 import { geocodeCache, zone } from "../../database/schema/routing";
 import { prefixedId } from "../../shared/ulid";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import {
   addressKey,
   bboxContains,
@@ -176,16 +176,17 @@ export async function cacheGeocode(params: {
   lngE6: number;
   provider?: string;
 }) {
-  await db
-    .insert(geocodeCache)
-    .values({
+  try {
+    await db.insert(geocodeCache).values({
       addressKey: addressKey(params.address),
       address: params.address,
       lat: params.latE6,
       lng: params.lngE6,
       provider: params.provider ?? "manual",
-    })
-    .onConflictDoNothing();
+    });
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+  }
 }
 
 export async function createZone(input: {
