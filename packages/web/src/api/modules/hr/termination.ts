@@ -29,31 +29,37 @@ export async function createTermination(input: { employeeId: string; termination
   if (employee[0]!.status !== "active") errors.conflict("Only active employees can start a termination request.");
   const existing = await db.select({ id: hrTermination.id }).from(hrTermination).where(and(eq(hrTermination.employeeId, input.employeeId), eq(hrTermination.status, "submitted"))).limit(1);
   if (existing.length) errors.conflict("This employee already has a termination request awaiting approval.");
-  const [row] = await db.insert(hrTermination).values({ id: prefixedId("term"), employeeId: input.employeeId, terminationType: input.terminationType, noticeGivenOn: input.noticeGivenOn || null, lastWorkingOn: input.lastWorkingOn, reason: input.reason.trim(), notes: input.notes?.trim() || null, rehireDecision: input.rehireDecision, checklistJson: JSON.stringify(input.checklist), createdBy: principal.userId }).returning();
-  return row;
+  const terminationId = prefixedId("term");
+  await db.insert(hrTermination).values({ id: terminationId, employeeId: input.employeeId, terminationType: input.terminationType, noticeGivenOn: input.noticeGivenOn || null, lastWorkingOn: input.lastWorkingOn, reason: input.reason.trim(), notes: input.notes?.trim() || null, rehireDecision: input.rehireDecision, checklistJson: JSON.stringify(input.checklist), createdBy: principal.userId });
+  return (await db.select().from(hrTermination).where(eq(hrTermination.id, terminationId)).limit(1))[0]!;
 }
 
 export async function submitTermination(id: string, principal: Principal) {
-  const [row] = await db.update(hrTermination).set({ status: "submitted", submittedBy: principal.userId, updatedAt: new Date() }).where(and(eq(hrTermination.id, id), eq(hrTermination.status, "draft"))).returning();
-  if (!row) errors.conflict("Only a draft termination request can be submitted.");
-  return row;
+  const updateResult = await db.update(hrTermination).set({ status: "submitted", submittedBy: principal.userId, updatedAt: new Date() }).where(and(eq(hrTermination.id, id), eq(hrTermination.status, "draft")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.conflict("Only a draft termination request can be submitted.");
+  return (await db.select().from(hrTermination).where(eq(hrTermination.id, id)).limit(1))[0]!;
 }
 
 export async function decideTermination(input: { id: string; decision: "approved" | "rejected"; decisionNote: string }, principal: Principal) {
-  const [row] = await db.update(hrTermination).set({ status: input.decision, decidedBy: principal.userId, decisionNote: input.decisionNote.trim(), updatedAt: new Date() }).where(and(eq(hrTermination.id, input.id), eq(hrTermination.status, "submitted"))).returning();
-  if (!row) errors.conflict("Only a submitted termination request can be approved or rejected.");
-  return row;
+  const updateResult = await db.update(hrTermination).set({ status: input.decision, decidedBy: principal.userId, decisionNote: input.decisionNote.trim(), updatedAt: new Date() }).where(and(eq(hrTermination.id, input.id), eq(hrTermination.status, "submitted")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.conflict("Only a submitted termination request can be approved or rejected.");
+  return (await db.select().from(hrTermination).where(eq(hrTermination.id, input.id)).limit(1))[0]!;
 }
 
 export async function completeTermination(id: string, principal: Principal) {
-  const [row] = await db.update(hrTermination).set({ status: "completed", updatedAt: new Date() }).where(and(eq(hrTermination.id, id), eq(hrTermination.status, "approved"))).returning();
-  if (!row) errors.conflict("Only an approved termination can be completed.");
+  const updateResult = await db.update(hrTermination).set({ status: "completed", updatedAt: new Date() }).where(and(eq(hrTermination.id, id), eq(hrTermination.status, "approved")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.conflict("Only an approved termination can be completed.");
+  const row = (await db.select().from(hrTermination).where(eq(hrTermination.id, id)).limit(1))[0]!;
   await db.update(hrEmployee).set({ status: "inactive", endedOn: row.lastWorkingOn, updatedBy: principal.userId, updatedAt: new Date() }).where(eq(hrEmployee.id, row.employeeId));
   return row;
 }
 
 export async function updateChecklist(input: { id: string; checklist: Record<string, boolean> }) {
-  const [row] = await db.update(hrTermination).set({ checklistJson: JSON.stringify(input.checklist), updatedAt: new Date() }).where(eq(hrTermination.id, input.id)).returning();
-  if (!row) errors.notFound("Termination request");
-  return row;
+  const updateResult = await db.update(hrTermination).set({ checklistJson: JSON.stringify(input.checklist), updatedAt: new Date() }).where(eq(hrTermination.id, input.id));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.notFound("Termination request");
+  return (await db.select().from(hrTermination).where(eq(hrTermination.id, input.id)).limit(1))[0]!;
 }
