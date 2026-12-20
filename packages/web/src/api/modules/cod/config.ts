@@ -22,7 +22,7 @@
  * float — §9: "Never use float or double for money."
  */
 
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../../database";
 import { errorChain } from "../../shared/errors";
 import { codFinanceConfig } from "../../database/schema/cod";
