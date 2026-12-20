@@ -400,10 +400,11 @@ export async function completeRecipient(
       )
       .where(eq(smsPlatformCampaign.id, row.campaignId));
     if (result.state === "failed") {
-      await tx
-        .insert(smsPlatformBalance)
-        .values({ id: "main", balance: 2000 })
-        .onConflictDoNothing();
+      try {
+        await tx.insert(smsPlatformBalance).values({ id: "main", balance: 2000 });
+      } catch (error) {
+        if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+      }
       const [balance] = await tx
         .select()
         .from(smsPlatformBalance)
@@ -594,28 +595,33 @@ export async function saveRule(
   },
   actor: Principal,
 ) {
-  await db
-    .insert(smsPlatformAudienceRule)
-    .values({
-      id: prefixedId("smsrule"),
-      category: input.category,
-      audience: input.audience,
-      enabled: input.enabled,
-      filtersJson: input.filtersJson ?? "{}",
-      updatedById: actor.userId,
-    })
-    .onConflictDoUpdate({
-      target: [
-        smsPlatformAudienceRule.category,
-        smsPlatformAudienceRule.audience,
-      ],
-      set: {
+  const ruleValues = {
+    id: prefixedId("smsrule"),
+    category: input.category,
+    audience: input.audience,
+    enabled: input.enabled,
+    filtersJson: input.filtersJson ?? "{}",
+    updatedById: actor.userId,
+  };
+  try {
+    await db.insert(smsPlatformAudienceRule).values(ruleValues);
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    await db
+      .update(smsPlatformAudienceRule)
+      .set({
         enabled: input.enabled,
         filtersJson: input.filtersJson ?? "{}",
         updatedById: actor.userId,
         updatedAt: new Date(),
-      },
-    });
+      })
+      .where(
+        and(
+          eq(smsPlatformAudienceRule.category, input.category),
+          eq(smsPlatformAudienceRule.audience, input.audience),
+        ),
+      );
+  }
 }
 export async function birthdaySettings() {
   await ensureDefaults();
@@ -632,24 +638,27 @@ export async function saveBirthdaySetting(
   },
   actor: Principal,
 ) {
-  await db
-    .insert(smsPlatformBirthdaySetting)
-    .values({
-      id: prefixedId("smsbset"),
-      audience: input.audience,
-      enabled: input.enabled,
-      templateId: input.templateId ?? null,
-      updatedById: actor.userId,
-    })
-    .onConflictDoUpdate({
-      target: smsPlatformBirthdaySetting.audience,
-      set: {
+  const settingValues = {
+    id: prefixedId("smsbset"),
+    audience: input.audience,
+    enabled: input.enabled,
+    templateId: input.templateId ?? null,
+    updatedById: actor.userId,
+  };
+  try {
+    await db.insert(smsPlatformBirthdaySetting).values(settingValues);
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    await db
+      .update(smsPlatformBirthdaySetting)
+      .set({
         enabled: input.enabled,
         templateId: input.templateId ?? null,
         updatedById: actor.userId,
         updatedAt: new Date(),
-      },
-    });
+      })
+      .where(eq(smsPlatformBirthdaySetting.audience, input.audience));
+  }
 }
 export async function birthdayRuns() {
   return db
