@@ -1459,15 +1459,19 @@ export async function optimiseRunsheet(
     ? "nearest_neighbour_js_unknown_origin"
     : "nearest_neighbour_js";
   const method = (sheet!.routeMethod?.startsWith("local_delivery") ? "local_delivery:" : "") + optimisationMethod;
-  const [updated] = await db
+  const updateResult = await db
     .update(runsheet)
     .set({
       routeMethod: method,
       routeDistanceMetres: total,
       optimisedAt: new Date(),
     })
-    .where(eq(runsheet.id, sheet!.id))
-    .returning();
+    .where(eq(runsheet.id, sheet!.id));
+  const updated = Array.isArray(updateResult)
+    ? updateResult[0]
+    : Number(updateResult?.affectedRows ?? 0) > 0
+      ? (await getRunsheet(sheet!.id)) ?? undefined
+      : undefined;
 
   return {
     runsheet: updated!,
@@ -1869,8 +1873,7 @@ export async function dispatchRunsheet(
     .filter((i) => rejectedAwbs.includes(i.awb))
     .reduce((n, i) => n + i.freightAmountCents, 0);
 
-  const [updated] = await db
-    .update(runsheet)
+  await db.update(runsheet)
     .set({
       status: "dispatched",
       dispatchedAt: new Date(),
@@ -1878,8 +1881,8 @@ export async function dispatchRunsheet(
       codExpectedCents: Math.max(0, sheet!.codExpectedCents - removedCod),
       freightExpectedCents: Math.max(0, sheet!.freightExpectedCents - removedFreight),
     })
-    .where(eq(runsheet.id, sheet!.id))
-    .returning();
+    .where(eq(runsheet.id, sheet!.id));
+  const updated = (await getRunsheet(sheet!.id)) ?? undefined;
 
   return { runsheet: updated!, movedOut, rejected, dispatchBlock: null, notificationWarnings };
 }
@@ -2354,8 +2357,9 @@ export async function recordDelivery(
         clientId: input.clientId ?? null,
         ts: new Date(),
       });
-      [attempt] = await tx.insert(deliveryAttempt).values({
-        id: prefixedId("att"),
+      const attemptId = prefixedId("att");
+      await tx.insert(deliveryAttempt).values({
+        id: attemptId,
         parcelId: p!.id,
         awb: p!.awb,
         runsheetId: item?.runsheetId ?? null,
@@ -2372,7 +2376,8 @@ export async function recordDelivery(
         clientId: input.clientId ?? null,
         clientTs: input.clientTs ?? null,
         ts: new Date(),
-      }).returning();
+      });
+      [attempt] = await tx.select().from(deliveryAttempt).where(eq(deliveryAttempt.id, attemptId)).limit(1);
       if (freightCharge) {
         freightCollection.entry = await recordDeliveryFreightInTransaction(tx, freightCharge, {
           amountCents: freightCollected,
@@ -2383,10 +2388,14 @@ export async function recordDelivery(
         }, actor);
       }
       if (item) {
-        const [updatedItem] = await tx.update(runsheetItem)
+        const itemUpdateResult = await tx.update(runsheetItem)
           .set({ state: "delivered", attemptNo, settledAt: new Date(), clientId: input.clientId ?? null })
-          .where(and(eq(runsheetItem.id, item.id), eq(runsheetItem.state, "pending")))
-          .returning();
+          .where(and(eq(runsheetItem.id, item.id), eq(runsheetItem.state, "pending")));
+        const updatedItem = Array.isArray(itemUpdateResult)
+          ? itemUpdateResult[0]
+          : Number(itemUpdateResult?.affectedRows ?? 0) > 0
+            ? (await tx.select().from(runsheetItem).where(eq(runsheetItem.id, item.id)).limit(1))[0]
+            : undefined;
         if (!updatedItem) errors.conflict("This runsheet stop is no longer pending.");
         const [sheet] = await tx.select().from(runsheet).where(eq(runsheet.id, item.runsheetId)).limit(1);
         if (!sheet || sheet.status !== "dispatched") errors.conflict("The runsheet is no longer dispatched.");
