@@ -353,16 +353,28 @@ export async function createRegistrationRequest(
       if (existing) return "duplicate";
 
       const cooldownUntil = new Date(now.getTime() + REGISTRATION_COOLDOWN_MS);
-      const claimed = await tx
-        .insert(merchantRegistrationCooldown)
-        .values({ phone: input.phone, cooldownUntil })
-        .onConflictDoUpdate({
-          target: merchantRegistrationCooldown.phone,
-          set: { cooldownUntil },
-          setWhere: lte(merchantRegistrationCooldown.cooldownUntil, now),
-        })
-        .returning({ phone: merchantRegistrationCooldown.phone });
-      if (claimed.length === 0) return "cooldown";
+      // Claim an expired cooldown atomically. The conditional UPDATE handles
+      // existing rows without a read-then-write race; INSERT handles the first
+      // registration, with a concurrent duplicate becoming a cooldown result.
+      const updateCooldown = await tx
+        .update(merchantRegistrationCooldown)
+        .set({ cooldownUntil })
+        .where(and(
+          eq(merchantRegistrationCooldown.phone, input.phone),
+          lte(merchantRegistrationCooldown.cooldownUntil, now),
+        ));
+      const updatedCooldown = Array.isArray(updateCooldown)
+        ? updateCooldown.length
+        : Number(updateCooldown?.affectedRows ?? updateCooldown?.rowsAffected ?? 0);
+      if (updatedCooldown === 0) {
+        try {
+          await tx.insert(merchantRegistrationCooldown)
+            .values({ phone: input.phone, cooldownUntil });
+        } catch (error) {
+          if (isUniqueViolationOn(error, "merchants_registration_cooldown.phone")) return "cooldown";
+          throw error;
+        }
+      }
       if (beforeCreate) await beforeCreate(tx);
 
       const requestId = prefixedId("mrr");
