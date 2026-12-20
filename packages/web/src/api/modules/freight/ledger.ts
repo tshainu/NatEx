@@ -86,10 +86,11 @@ async function insertEntry(
   const { result: [row] } = await insertWithFreshCode(
     "freight_entry",
     () => mintDocumentCode(codePrefix, colomboToday()),
-    (code) => tx
-      .insert(freightEntry)
-      .values({ id: prefixedId("fre"), code, ...values, ts: new Date() })
-      .returning(),
+    async (code) => {
+      const id = prefixedId("fre");
+      await tx.insert(freightEntry).values({ id, code, ...values, ts: new Date() });
+      return (await tx.select().from(freightEntry).where(eq(freightEntry.id, id)).limit(1))[0]!;
+    },
   );
   return row!;
 }
@@ -105,10 +106,10 @@ export async function createRetailChargeInTransaction(
   const { result: [charge] } = await insertWithFreshCode(
     "freight_charge",
     () => mintDocumentCode("FRT", colomboToday()),
-    (code) => tx
-      .insert(freightCharge)
-      .values({
-        id: prefixedId("frc"),
+    async (code) => {
+      const id = prefixedId("frc");
+      await tx.insert(freightCharge).values({
+        id,
         code,
         parcelId: input.parcelId,
         awb: input.awb,
@@ -130,8 +131,9 @@ export async function createRetailChargeInTransaction(
         createdByName: input.createdByName,
         bookingRequestId: input.requestId,
         createdAt: new Date(),
-      })
-      .returning(),
+      });
+      return (await tx.select().from(freightCharge).where(eq(freightCharge.id, id)).limit(1))[0]!;
+    },
   );
 
   let paidReceipt: FreightEntryRow | null = null;
@@ -442,8 +444,9 @@ export async function reconcileFreightEntry(
     }
     const [existing] = await tx.select().from(freightReconciliation).where(eq(freightReconciliation.entryId, entry!.id)).limit(1);
     if (existing) errors.conflict(`Receipt ${entry!.code} has already been reconciled.`);
-    const [saved] = await tx.insert(freightReconciliation).values({
-      id: prefixedId("frx"),
+    const reconciliationId = prefixedId("frx");
+    await tx.insert(freightReconciliation).values({
+      id: reconciliationId,
       entryId: entry!.id,
       branchId: entry!.branchId,
       reference: input.reference.trim(),
@@ -451,7 +454,8 @@ export async function reconcileFreightEntry(
       reconciledById: actor.userId,
       reconciledByName: actor.name,
       reconciledAt: new Date(),
-    }).returning();
+    });
+    const saved = (await tx.select().from(freightReconciliation).where(eq(freightReconciliation.id, reconciliationId)).limit(1))[0];
     return { entry: entry!, reconciliation: saved! };
   });
 }
