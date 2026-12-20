@@ -881,10 +881,10 @@ export async function createRunsheet(
     if (!riderBranch || riderBranch.status !== "active") errors.conflict("The rider's branch is inactive and cannot receive new runsheets.");
   }
 
-  const { result: [row] } = await insertWithFreshCode("delivery_runsheet", () => mintRunsheetCode(runDate), (code) => db
-    .insert(runsheet)
-    .values({
-      id: prefixedId("rsh"),
+  const { result: row } = await insertWithFreshCode("delivery_runsheet", () => mintRunsheetCode(runDate), async (code) => {
+    const id = prefixedId("rsh");
+    await db.insert(runsheet).values({
+      id,
       code,
       riderId: rider!.id,
       riderName: rider!.name,
@@ -894,8 +894,9 @@ export async function createRunsheet(
       status: "draft",
       routeMethod: input.localDelivery ? "local_delivery" : null,
       createdByName: actor.name,
-    })
-    .returning());
+    });
+    return (await db.select().from(runsheet).where(eq(runsheet.id, id)).limit(1))[0]!;
+  });
 
   return row!;
 }
@@ -1064,7 +1065,7 @@ export async function addToRunsheet(
             freightPayer: charge?.payer ?? null,
           });
 
-          const [nextRun] = await tx
+          const nextRunResult = await tx
             .update(runsheet)
             .set({
               plannedCount: sql`${runsheet.plannedCount} + 1`,
@@ -1074,8 +1075,12 @@ export async function addToRunsheet(
               routeDistanceMetres: null,
               optimisedAt: null,
             })
-            .where(and(eq(runsheet.id, sheet!.id), eq(runsheet.status, "dispatched")))
-            .returning();
+            .where(and(eq(runsheet.id, sheet!.id), eq(runsheet.status, "dispatched")));
+          const nextRun = Array.isArray(nextRunResult)
+            ? nextRunResult[0]
+            : Number(nextRunResult?.affectedRows ?? 0) > 0
+              ? (await tx.select().from(runsheet).where(eq(runsheet.id, sheet!.id)).limit(1))[0]
+              : undefined;
           if (!nextRun) errors.conflict(`Runsheet ${sheet!.code} is no longer dispatched.`);
           updatedRun = nextRun!;
 
@@ -1154,7 +1159,7 @@ export async function addToRunsheet(
   }
 
   if (isDraft && added > 0) {
-    const [updated] = await db
+    const updatedResult = await db
       .update(runsheet)
       .set({
         plannedCount: sheet!.plannedCount + added,
@@ -1164,8 +1169,12 @@ export async function addToRunsheet(
         // Any change invalidates the stop order.
         optimisedAt: null,
       })
-      .where(and(eq(runsheet.id, sheet!.id), eq(runsheet.status, "draft")))
-      .returning();
+      .where(and(eq(runsheet.id, sheet!.id), eq(runsheet.status, "draft")));
+    const updated = Array.isArray(updatedResult)
+      ? updatedResult[0]
+      : Number(updatedResult?.affectedRows ?? 0) > 0
+        ? (await getRunsheet(sheet!.id)) ?? undefined
+        : undefined;
     if (!updated) errors.conflict(`Runsheet ${sheet!.code} is no longer a draft.`);
     updatedRun = updated!;
   }
@@ -1200,7 +1209,7 @@ export async function removeFromRunsheet(
     .set({ state: "removed" })
     .where(eq(runsheetItem.id, item!.id));
 
-  const [updated] = await db
+  const updatedResult = await db
     .update(runsheet)
     .set({
       plannedCount: Math.max(0, sheet!.plannedCount - 1),
@@ -1208,8 +1217,12 @@ export async function removeFromRunsheet(
       freightExpectedCents: Math.max(0, sheet!.freightExpectedCents - item!.freightAmountCents),
       optimisedAt: null,
     })
-    .where(eq(runsheet.id, sheet!.id))
-    .returning();
+    .where(eq(runsheet.id, sheet!.id));
+  const updated = Array.isArray(updatedResult)
+    ? updatedResult[0]
+    : Number(updatedResult?.affectedRows ?? 0) > 0
+      ? (await getRunsheet(sheet!.id)) ?? undefined
+      : undefined;
 
   return { runsheet: updated!, removed: true };
 }
