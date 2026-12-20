@@ -3,7 +3,7 @@ import { db } from "../../database";
 import { riderGpsDay, riderGpsPoint } from "../../database/schema/rider-gps";
 import { hrEmployee } from "../../database/schema/hr";
 import type { Principal } from "../../shared/auth";
-import { errors } from "../../shared/errors";
+import { errorChain, errors, isUniqueViolationOn } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { colomboToday } from "../../shared/time";
 import { getBranch, operationalBranchScope } from "../identity/service";
@@ -46,12 +46,13 @@ export async function startDay(principal: Principal, workDate = colomboToday()) 
   // the single daily GPS record so all segments remain in one combined route
   // and distance total instead of making a later clock-in fail.
   if (existing?.clockOutAt) {
-    const [reopened] = await db.update(riderGpsDay).set({ clockOutAt: null, syncState: "live", updatedAt: new Date() }).where(eq(riderGpsDay.id, existing.id)).returning();
-    return reopened!;
+    await db.update(riderGpsDay).set({ clockOutAt: null, syncState: "live", updatedAt: new Date() }).where(eq(riderGpsDay.id, existing.id));
+    return (await db.select().from(riderGpsDay).where(eq(riderGpsDay.id, existing.id)).limit(1))[0]!;
   }
   if (existing) return existing;
-  const [day] = await db.insert(riderGpsDay).values({ id: prefixedId("gps"), riderId: principal.userId, workDate, clockInAt: new Date(), syncState: "live" }).returning();
-  return day!;
+  const dayId = prefixedId("gps");
+  await db.insert(riderGpsDay).values({ id: dayId, riderId: principal.userId, workDate, clockInAt: new Date(), syncState: "live" });
+  return (await db.select().from(riderGpsDay).where(eq(riderGpsDay.id, dayId)).limit(1))[0]!;
 }
 
 export async function appendPoints(principal: Principal, points: PointInput[], workDate = colomboToday()) {
@@ -78,12 +79,17 @@ export async function appendPoints(principal: Principal, points: PointInput[], w
       if (!gpsSegmentIsValid(segment, seconds)) { rejected += 1; continue; }
       distance += segment;
     }
-    const inserted = await db.insert(riderGpsPoint).values({ id: prefixedId("gpt"), dayId: day!.id, clientPointId: point.clientPointId, capturedAt, latitudeE6: current.latitudeE6, longitudeE6: current.longitudeE6, accuracyMeters: accuracy, speedMps: speed, accepted: true }).onConflictDoNothing({ target: [riderGpsPoint.dayId, riderGpsPoint.clientPointId] }).returning({ id: riderGpsPoint.id });
-    if (!inserted.length) continue;
+    try {
+      await db.insert(riderGpsPoint).values({ id: prefixedId("gpt"), dayId: day!.id, clientPointId: point.clientPointId, capturedAt, latitudeE6: current.latitudeE6, longitudeE6: current.longitudeE6, accuracyMeters: accuracy, speedMps: speed, accepted: true });
+    } catch (error) {
+      if (isUniqueViolationOn(error, "rider_gps_point.day_id", "rider_gps_point.client_point_id") || /duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) continue;
+      throw error;
+    }
     last = { ...current, capturedAt };
     accepted += 1;
   }
-  const [updated] = await db.update(riderGpsDay).set({ distanceMeters: day!.distanceMeters + distance, acceptedPoints: day!.acceptedPoints + accepted, rejectedPoints: day!.rejectedPoints + rejected, lastPointAt: last?.capturedAt ?? day!.lastPointAt, syncState: "live", updatedAt: new Date() }).where(eq(riderGpsDay.id, day!.id)).returning();
+  await db.update(riderGpsDay).set({ distanceMeters: day!.distanceMeters + distance, acceptedPoints: day!.acceptedPoints + accepted, rejectedPoints: day!.rejectedPoints + rejected, lastPointAt: last?.capturedAt ?? day!.lastPointAt, syncState: "live", updatedAt: new Date() }).where(eq(riderGpsDay.id, day!.id));
+  const updated = (await db.select().from(riderGpsDay).where(eq(riderGpsDay.id, day!.id)).limit(1))[0]!;
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 86_400_000);
   await db.delete(riderGpsPoint).where(lt(riderGpsPoint.capturedAt, cutoff));
   return { accepted, rejected, distanceMeters: updated?.distanceMeters ?? day!.distanceMeters };
@@ -93,8 +99,8 @@ export async function finishDay(principal: Principal, workDate = colomboToday())
   const day = await dayFor(principal, workDate);
   if (!day) errors.conflict("No GPS tracking session exists for today.");
   if (!day!.clockOutAt) {
-    const [updated] = await db.update(riderGpsDay).set({ clockOutAt: new Date(), syncState: "complete", updatedAt: new Date() }).where(eq(riderGpsDay.id, day!.id)).returning();
-    return updated!;
+    await db.update(riderGpsDay).set({ clockOutAt: new Date(), syncState: "complete", updatedAt: new Date() }).where(eq(riderGpsDay.id, day!.id));
+    return (await db.select().from(riderGpsDay).where(eq(riderGpsDay.id, day!.id)).limit(1))[0]!;
   }
   return day!;
 }
@@ -103,8 +109,8 @@ function canViewAll(principal: Principal) { return ["admin", "super_admin", "nos
 
 /** Close abandoned sessions from earlier Colombo dates at the next nightly tick. */
 export async function closeStaleDays(workDate = colomboToday()) {
-  const rows = await db.update(riderGpsDay).set({ clockOutAt: new Date(), syncState: "complete", updatedAt: new Date() }).where(and(lt(riderGpsDay.workDate, workDate), isNull(riderGpsDay.clockOutAt))).returning({ id: riderGpsDay.id });
-  return rows.length;
+  const result = await db.update(riderGpsDay).set({ clockOutAt: new Date(), syncState: "complete", updatedAt: new Date() }).where(and(lt(riderGpsDay.workDate, workDate), isNull(riderGpsDay.clockOutAt)));
+  return Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
 }
 
 export async function ownDay(principal: Principal, workDate = colomboToday()) {
