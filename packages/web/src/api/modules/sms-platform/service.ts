@@ -21,7 +21,7 @@ import {
   smsPlatformTemplate,
 } from "../../database/schema/sms-platform";
 import { enqueue } from "../../shared/outbox";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import { cleanPhone, parseNumbers } from "./recipients";
 import { prefixedId } from "../../shared/ulid";
 import type { Principal } from "../../shared/auth";
@@ -352,7 +352,7 @@ export async function createCampaign(
 }
 
 export async function claimRecipient(recipientId: string): Promise<boolean> {
-  const rows = await db
+  const result = await db
     .update(smsPlatformRecipient)
     .set({ state: "processing" })
     .where(
@@ -360,9 +360,9 @@ export async function claimRecipient(recipientId: string): Promise<boolean> {
         eq(smsPlatformRecipient.id, recipientId),
         eq(smsPlatformRecipient.state, "queued"),
       ),
-    )
-    .returning({ id: smsPlatformRecipient.id });
-  return rows.length > 0;
+    );
+  const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+  return affected > 0;
 }
 
 export async function completeRecipient(
@@ -747,19 +747,23 @@ export async function processBirthdays(runDate: string) {
     for (const target of targets) {
       const phone = cleanPhone(target.phone ?? "");
       if (!phone) continue;
-      const [claim] = await db
-        .insert(smsPlatformBirthdayRun)
-        .values({
-          id: prefixedId("smsbday"),
-          runDate,
-          audience: setting.audience,
-          targetKey: target.id,
-          phone,
-          state: "claimed",
-        })
-        .onConflictDoNothing()
-        .returning({ id: smsPlatformBirthdayRun.id });
-      if (!claim) continue;
+      const birthdayRunId = prefixedId("smsbday");
+      try {
+        await db
+          .insert(smsPlatformBirthdayRun)
+          .values({
+            id: birthdayRunId,
+            runDate,
+            audience: setting.audience,
+            targetKey: target.id,
+            phone,
+            state: "claimed",
+          });
+      } catch (error) {
+        if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+        continue;
+      }
+      const claim = { id: birthdayRunId };
       const campaign = await createCampaign(
         {
           name: `${setting.audience} birthday ${runDate}`,
