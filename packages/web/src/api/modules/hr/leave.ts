@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { db } from "../../database";
 import { hrEmployee, hrLeaveAdjustment, hrLeaveRequest, hrLeaveType } from "../../database/schema/hr";
 import type { Principal } from "../../shared/auth";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { getEmployee } from "./service";
 import { listBranches, operationalBranchScope, reportBranchScope } from "../identity/service";
@@ -23,14 +23,18 @@ const DEFAULT_LEAVE_TYPES = [
 /** Seed labels only. Entitlements remain zero until HR configures NatEx policy. */
 export async function ensureDefaultLeaveTypes(): Promise<void> {
   for (const item of DEFAULT_LEAVE_TYPES) {
-    await db.insert(hrLeaveType).values({
-      id: `hlt_${item.code.toLowerCase()}`,
-      code: item.code,
-      name: item.name,
-      paid: item.paid,
-      annualEntitlementHalfDays: 0,
-      active: true,
-    }).onConflictDoNothing();
+    try {
+      await db.insert(hrLeaveType).values({
+        id: `hlt_${item.code.toLowerCase()}`,
+        code: item.code,
+        name: item.name,
+        paid: item.paid,
+        annualEntitlementHalfDays: 0,
+        active: true,
+      });
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    }
   }
 }
 
