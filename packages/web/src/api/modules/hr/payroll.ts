@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { db } from "../../database";
 import { hrApitSchedule, hrEmployee, hrLeaveRequest, hrLeaveType, hrPayrollLine, hrPayrollRun } from "../../database/schema/hr";
 import type { Principal } from "../../shared/auth";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import { prefixedId } from "../../shared/ulid";
 import { APIT_2026_27_PROVISIONAL, calculatePayroll, validateApitBands, type ApitBand, type ApitSchedule, type SalaryComponent } from "./calculations";
 import { listEmployees, packageForPeriod, timesheetTotals } from "./service";
@@ -63,15 +63,19 @@ export async function ensureDefaultApitSchedule() {
   const revision = versions.length + 1;
   const id = versions.length === 0 ? APIT_2026_27_PROVISIONAL.id : prefixedId("has");
   const version = versions.length === 0 ? "provisional-v1" : `provisional-v${revision}`;
-  await db.insert(hrApitSchedule).values({
-    id,
-    taxYear: APIT_2026_27_PROVISIONAL.taxYear,
-    version,
-    effectiveFrom: APIT_2026_27_PROVISIONAL.effectiveFrom,
-    effectiveTo: APIT_2026_27_PROVISIONAL.effectiveTo,
-    scheduleJson: JSON.stringify(APIT_2026_27_PROVISIONAL.bands),
-    status: "unverified",
-  }).onConflictDoNothing();
+  try {
+    await db.insert(hrApitSchedule).values({
+      id,
+      taxYear: APIT_2026_27_PROVISIONAL.taxYear,
+      version,
+      effectiveFrom: APIT_2026_27_PROVISIONAL.effectiveFrom,
+      effectiveTo: APIT_2026_27_PROVISIONAL.effectiveTo,
+      scheduleJson: JSON.stringify(APIT_2026_27_PROVISIONAL.bands),
+      status: "unverified",
+    });
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+  }
   const [schedule] = await db.select().from(hrApitSchedule).where(eq(hrApitSchedule.id, id));
   if (!schedule) throw new Error("The APIT schedule could not be initialized.");
   return schedule!;
