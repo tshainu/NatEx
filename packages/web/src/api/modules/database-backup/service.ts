@@ -7,20 +7,20 @@ import { prefixedId } from "../../shared/ulid";
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-type SqliteValue = string | number | bigint | Uint8Array | null | undefined;
-type SqliteRow = Record<string, SqliteValue>;
+type DatabaseValue = string | number | bigint | Uint8Array | Buffer | Date | null | undefined;
+type DatabaseRow = Record<string, DatabaseValue>;
 type SchemaRow = { type: string; name: string; sql: string | null };
 
-function quoteIdentifier(value: string): string {
+function quoteIdentifier(value: string, mysql = process.env.DATABASE_DRIVER === "mysql"): string {
   if (!IDENTIFIER.test(value)) throw new Error("Unexpected database identifier.");
-  return `"${value}"`;
+  return mysql ? `\`${value}\`` : `"${value}"`;
 }
 
-function quoteValue(value: SqliteValue): string {
+function quoteValue(value: DatabaseValue): string {
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "bigint") return value.toString();
-  if (value instanceof Uint8Array) {
+  if (value instanceof Uint8Array || Buffer.isBuffer(value)) {
     return `X'${Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("")}'`;
   }
   const text = String(value).replaceAll("'", "''");
@@ -41,15 +41,28 @@ function commitMetadata() {
  * production may use a remote Turso/libSQL database.
  */
 export async function buildDatabaseDump(): Promise<string> {
-  const schemaRows = (await db.all(
-    sql`SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name`,
-  )) as unknown as SchemaRow[];
+  const mysql = process.env.DATABASE_DRIVER === "mysql";
+  let schemaRows: SchemaRow[];
+  if (mysql) {
+    const tableRows = (await db.all(
+      sql`SELECT TABLE_NAME AS name FROM information_schema.tables WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME`,
+    )) as unknown as Array<{ name: string }>;
+    schemaRows = [];
+    for (const table of tableRows) {
+      const [definition] = (await db.all(sql.raw(`SHOW CREATE TABLE ${quoteIdentifier(table.name, true)}`))) as unknown as Array<Record<string, string>>;
+      schemaRows.push({ type: "table", name: table.name, sql: definition?.["Create Table"] ?? null });
+    }
+  } else {
+    schemaRows = (await db.all(
+      sql`SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name`,
+    )) as unknown as SchemaRow[];
+  }
   const tables = schemaRows.filter((row) => row.type === "table");
   const statements: string[] = [
     "-- NatEx logical database backup",
     `-- Created at ${new Date().toISOString()}`,
-    "PRAGMA foreign_keys=OFF;",
-    "BEGIN TRANSACTION;",
+    mysql ? "SET FOREIGN_KEY_CHECKS=0;" : "PRAGMA foreign_keys=OFF;",
+    mysql ? "START TRANSACTION;" : "BEGIN TRANSACTION;",
   ];
 
   for (const row of schemaRows) {
@@ -58,17 +71,17 @@ export async function buildDatabaseDump(): Promise<string> {
   }
 
   for (const table of tables) {
-    const rows = (await db.all(sql.raw(`SELECT * FROM ${quoteIdentifier(table.name)}`))) as unknown as SqliteRow[];
+    const rows = (await db.all(sql.raw(`SELECT * FROM ${quoteIdentifier(table.name, mysql)}`))) as unknown as DatabaseRow[];
     for (const row of rows) {
       const columns = Object.keys(row);
       if (columns.length === 0) continue;
       statements.push(
-        `INSERT INTO ${quoteIdentifier(table.name)} (${columns.map(quoteIdentifier).join(", ")}) VALUES (${columns.map((column) => quoteValue(row[column])).join(", ")});`,
+        `INSERT INTO ${quoteIdentifier(table.name, mysql)} (${columns.map((column) => quoteIdentifier(column, mysql)).join(", ")}) VALUES (${columns.map((column) => quoteValue(row[column])).join(", ")});`,
       );
     }
   }
 
-  statements.push("COMMIT;", "PRAGMA foreign_keys=ON;", "");
+  statements.push("COMMIT;", mysql ? "SET FOREIGN_KEY_CHECKS=1;" : "PRAGMA foreign_keys=ON;", "");
   return statements.join("\n");
 }
 
