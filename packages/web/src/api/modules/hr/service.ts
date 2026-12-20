@@ -488,29 +488,45 @@ export async function saveTimesheets(rows: TimesheetInput[], actor: Principal) {
     prepared.push({ employee, row: normalizedRow, code });
   }
   for (const { employee, row } of prepared) {
-    await db.insert(hrTimesheet).values({
-      id: prefixedId("hts"),
-      employeeId: employee.id,
-      workDate: row.workDate,
+    const updateValues = {
       regularMinutes: row.regularMinutes,
       overtimeMinutes: row.overtimeMinutes,
       attendanceStatus: row.attendanceStatus ?? "present",
       note: row.note?.trim() || null,
       source: row.source,
-      createdBy: actor.userId,
       updatedBy: actor.userId,
-    }).onConflictDoUpdate({
-      target: [hrTimesheet.employeeId, hrTimesheet.workDate],
-      set: {
+      updatedAt: new Date(),
+    } as const;
+    const [existing] = await db.select({ id: hrTimesheet.id }).from(hrTimesheet).where(and(
+      eq(hrTimesheet.employeeId, employee.id),
+      eq(hrTimesheet.workDate, row.workDate),
+    )).limit(1);
+    if (existing) {
+      await db.update(hrTimesheet).set(updateValues).where(eq(hrTimesheet.id, existing.id));
+      continue;
+    }
+    try {
+      await db.insert(hrTimesheet).values({
+        id: prefixedId("hts"),
+        employeeId: employee.id,
+        workDate: row.workDate,
         regularMinutes: row.regularMinutes,
         overtimeMinutes: row.overtimeMinutes,
         attendanceStatus: row.attendanceStatus ?? "present",
         note: row.note?.trim() || null,
         source: row.source,
+        createdBy: actor.userId,
         updatedBy: actor.userId,
-        updatedAt: new Date(),
-      },
-    });
+      });
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+      const [raced] = await db.select({ id: hrTimesheet.id }).from(hrTimesheet).where(and(
+        eq(hrTimesheet.employeeId, employee.id),
+        eq(hrTimesheet.workDate, row.workDate),
+      )).limit(1);
+      if (!raced) throw error;
+      await db.update(hrTimesheet).set(updateValues).where(eq(hrTimesheet.id, raced.id));
+    }
   }
   return { imported: rows.length, employees: employeeByCode.size };
 }
