@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { db } from "../../database";
 import { notifyMessage, notifyTemplate } from "../../database/schema/notifications";
 import { isGlobalScope, type Principal } from "../../shared/auth";
-import { errors } from "../../shared/errors";
+import { errorChain, errors } from "../../shared/errors";
 import { formatLkr } from "../../shared/money";
 import { normaliseLkPhone, sendSms } from "../../shared/sms";
 import {
@@ -268,10 +268,11 @@ export async function getTemplate(key: string): Promise<TemplateRow | null> {
   // a missing shipped template on first use, but never overwrite admin edits.
   const shipped = DEFAULT_TEMPLATES.find((template) => template.key === key);
   if (!shipped) return null;
-  await db
-    .insert(notifyTemplate)
-    .values({ ...shipped, active: true, version: 1 })
-    .onConflictDoNothing();
+  try {
+    await db.insert(notifyTemplate).values({ ...shipped, active: true, version: 1 });
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+  }
   const [provisioned] = await db.select().from(notifyTemplate).where(eq(notifyTemplate.key, key));
   return provisioned ? applySmsPolicy(provisioned) : null;
 }
