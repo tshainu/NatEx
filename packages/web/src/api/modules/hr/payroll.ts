@@ -127,14 +127,14 @@ export async function validateApitSchedule(input: { accountantName: string; refe
   if (input.accountantName.trim().length < 3 || input.reference.trim().length < 5) {
     errors.badRequest("Record the reviewing accountant's name and a supporting workpaper or reference before enabling APIT approval.");
   }
-  const [row] = await db.update(hrApitSchedule).set({
+  await db.update(hrApitSchedule).set({
     status: "validated",
     accountantName: input.accountantName.trim(),
     validationReference: input.reference.trim(),
     validatedBy: actor.userId,
     validatedAt: new Date(),
-  }).where(eq(hrApitSchedule.id, schedule.id)).returning();
-  return row!;
+  }).where(eq(hrApitSchedule.id, schedule.id));
+  return (await db.select().from(hrApitSchedule).where(eq(hrApitSchedule.id, schedule.id)).limit(1))[0]!;
 }
 
 function periodFrom(input: { periodStart: string; periodEnd: string }): { days: number; codePart: string } {
@@ -480,13 +480,13 @@ export async function returnPayrollRun(input: { runId: string; reason: string },
   if (!run) errors.notFound("Payroll run");
   if (run!.status !== "submitted") errors.conflict("Only submitted payroll can be returned to HR.");
   if (run!.createdBy === actor.userId) errors.forbidden("The payroll maker cannot return their own payroll run.");
-  const [row] = await db.update(hrPayrollRun).set({
+  await db.update(hrPayrollRun).set({
     status: "returned",
     cancelledBy: actor.userId,
     cancelledAt: new Date(),
     cancelReason: input.reason.trim(),
-  }).where(eq(hrPayrollRun.id, input.runId)).returning();
-  return row!;
+  }).where(eq(hrPayrollRun.id, input.runId));
+  return (await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, input.runId)).limit(1))[0]!;
 }
 
 export async function rejectPayrollRun(input: { runId: string; reason: string }, actor: Principal) {
@@ -495,13 +495,13 @@ export async function rejectPayrollRun(input: { runId: string; reason: string },
   if (!run) errors.notFound("Payroll run");
   if (run!.status !== "submitted") errors.conflict("Only submitted payroll can be rejected.");
   if (run!.createdBy === actor.userId) errors.forbidden("The payroll maker cannot reject their own payroll run.");
-  const [row] = await db.update(hrPayrollRun).set({
+  await db.update(hrPayrollRun).set({
     status: "rejected",
     cancelledBy: actor.userId,
     cancelledAt: new Date(),
     cancelReason: input.reason.trim(),
-  }).where(eq(hrPayrollRun.id, input.runId)).returning();
-  return row!;
+  }).where(eq(hrPayrollRun.id, input.runId));
+  return (await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, input.runId)).limit(1))[0]!;
 }
 
 export async function submitPayrollRun(runId: string, actor: Principal) {
@@ -509,8 +509,8 @@ export async function submitPayrollRun(runId: string, actor: Principal) {
   if (detail.run.status !== "draft" && detail.run.status !== "returned") errors.conflict(`Only draft or returned payroll can be submitted; this run is ${detail.run.status}.`);
   const blockers = blockedWarnings(detail.lines);
   if (blockers.length) errors.conflict(`Resolve these payroll exceptions before submission: ${blockers.slice(0, 12).join("; ")}`);
-  const [row] = await db.update(hrPayrollRun).set({ status: "submitted", submittedAt: new Date() }).where(eq(hrPayrollRun.id, runId)).returning();
-  return row!;
+  await db.update(hrPayrollRun).set({ status: "submitted", submittedAt: new Date() }).where(eq(hrPayrollRun.id, runId));
+  return (await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, runId)).limit(1))[0]!;
 }
 
 export async function approvePayrollRun(runId: string, actor: Principal) {
@@ -519,8 +519,8 @@ export async function approvePayrollRun(runId: string, actor: Principal) {
   if (detail.run.createdBy === actor.userId) errors.forbidden("A payroll maker cannot approve their own payroll run. A different Finance/Admin user must approve it.");
   const blockers = blockedWarnings(detail.lines);
   if (blockers.length) errors.conflict(`Resolve payroll exceptions before approval: ${blockers.slice(0, 12).join("; ")}`);
-  const [row] = await db.update(hrPayrollRun).set({ status: "approved", approvedBy: actor.userId, approvedAt: new Date() }).where(eq(hrPayrollRun.id, runId)).returning();
-  return row!;
+  await db.update(hrPayrollRun).set({ status: "approved", approvedBy: actor.userId, approvedAt: new Date() }).where(eq(hrPayrollRun.id, runId));
+  return (await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, runId)).limit(1))[0]!;
 }
 
 export async function recordPayrollPayment(input: { runId: string; reference: string }, actor: Principal) {
@@ -528,13 +528,13 @@ export async function recordPayrollPayment(input: { runId: string; reference: st
   const [run] = await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, input.runId));
   if (!run) errors.notFound("Payroll run");
   if (run!.status !== "approved") errors.conflict("Only approved payroll marked ready to pay can be recorded as paid.");
-  const [row] = await db.update(hrPayrollRun).set({
+  await db.update(hrPayrollRun).set({
     status: "paid",
     paymentReference: input.reference.trim(),
     paidBy: actor.userId,
     paidAt: new Date(),
-  }).where(eq(hrPayrollRun.id, input.runId)).returning();
-  return row!;
+  }).where(eq(hrPayrollRun.id, input.runId));
+  return (await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, input.runId)).limit(1))[0]!;
 }
 
 export async function cancelDraftPayrollRun(input: { runId: string; reason: string }, actor: Principal) {
@@ -542,8 +542,8 @@ export async function cancelDraftPayrollRun(input: { runId: string; reason: stri
   const [run] = await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, input.runId));
   if (!run) errors.notFound("Payroll run");
   if (run!.status !== "draft") errors.conflict("Only a draft payroll run may be cancelled.");
-  const [row] = await db.update(hrPayrollRun).set({ status: "cancelled", cancelledBy: actor.userId, cancelledAt: new Date(), cancelReason: input.reason.trim() }).where(eq(hrPayrollRun.id, input.runId)).returning();
-  return row!;
+  await db.update(hrPayrollRun).set({ status: "cancelled", cancelledBy: actor.userId, cancelledAt: new Date(), cancelReason: input.reason.trim() }).where(eq(hrPayrollRun.id, input.runId));
+  return (await db.select().from(hrPayrollRun).where(eq(hrPayrollRun.id, input.runId)).limit(1))[0]!;
 }
 
 export async function statutoryReport(runId: string, actor: Principal) {
