@@ -101,14 +101,14 @@ export async function createEmployeeLogin(actor: Principal, input: EmployeeLogin
       tx,
     );
 
-    const [linked] = await tx
+    const linkResult = await tx
       .update(hrEmployee)
       .set({ identityUserId: account.id, updatedBy: actor.userId, updatedAt: new Date() })
-      .where(and(eq(hrEmployee.id, employee!.id), isNull(hrEmployee.identityUserId), eq(hrEmployee.status, "active")))
-      .returning({ id: hrEmployee.id });
-    if (!linked) errors.conflict("This employee was linked to a login by another administrator. Please refresh and try again.");
+      .where(and(eq(hrEmployee.id, employee!.id), isNull(hrEmployee.identityUserId), eq(hrEmployee.status, "active")));
+    const linked = Array.isArray(linkResult) ? linkResult.length : Number(linkResult?.affectedRows ?? linkResult?.rowsAffected ?? 0);
+    if (linked === 0) errors.conflict("This employee was linked to a login by another administrator. Please refresh and try again.");
 
-    return { user: account, employeeId: linked.id };
+    return { user: account, employeeId: employee!.id };
   });
 }
 
@@ -215,7 +215,8 @@ export async function updateUser(
 
   if (Object.keys(next).length === 0) return { before: before!, after: before!, sessionsRevoked: false };
 
-  const [row] = await db.update(user).set(next).where(eq(user.id, userId)).returning();
+  await db.update(user).set(next).where(eq(user.id, userId));
+  const row = (await db.select().from(user).where(eq(user.id, userId)).limit(1))[0]!;
   const sessionsRevoked =
     "role" in next || "branchId" in next || "merchantId" in next || "phone" in next || "passwordHash" in next;
   if (sessionsRevoked) await revokeAllSessions(userId);
@@ -233,9 +234,10 @@ export async function changeUserStatus(
   if (!target) errors.notFound("User");
   if (status === "active") await requireActiveBranch(target!.branchId);
   if (status === "suspended") await guardAdminLoss(actor, target!, "suspend");
-  const [row] = await db.update(user).set({ status }).where(eq(user.id, userId)).returning();
+  await db.update(user).set({ status }).where(eq(user.id, userId));
+  const row = (await db.select().from(user).where(eq(user.id, userId)).limit(1))[0]!;
   if (status === "suspended") await revokeAllSessions(userId);
-  const { passwordHash: _passwordHash, ...safeRow } = row!;
+  const { passwordHash: _passwordHash, ...safeRow } = row;
   return { ...safeRow, roles: rolesOf(row!) } as IdentityUser;
 }
 
@@ -270,7 +272,8 @@ export async function updateBranch(
   if (patch.parentHubId !== undefined) next.parentHubId = patch.parentHubId;
   if (patch.counterRateCardId !== undefined) next.counterRateCardId = patch.counterRateCardId;
   if (Object.keys(next).length === 0) return { before, after: before };
-  const [after] = await db.update(branch).set(next).where(eq(branch.id, id)).returning();
+  await db.update(branch).set(next).where(eq(branch.id, id));
+  const after = (await db.select().from(branch).where(eq(branch.id, id)).limit(1))[0];
   return { before, after: after! };
 }
 
@@ -279,7 +282,8 @@ export async function changeBranchStatus(id: string, status: "active" | "inactiv
   const [before] = await db.select().from(branch).where(eq(branch.id, id));
   if (!before) errors.notFound("Branch");
   if (before!.status === status) return { before: before!, after: before! };
-  const [after] = await db.update(branch).set({ status }).where(eq(branch.id, id)).returning();
+  await db.update(branch).set({ status }).where(eq(branch.id, id));
+  const after = (await db.select().from(branch).where(eq(branch.id, id)).limit(1))[0];
   return { before: before!, after: after! };
 }
 
@@ -317,12 +321,12 @@ export async function listSessions(userId: string): Promise<SessionView[]> {
 
 /** Revoke one session. Scoped to the owner so a session id cannot be guessed across users. */
 export async function revokeSession(userId: string, sessionId: string): Promise<{ revoked: boolean }> {
-  const rows = await db
+  const result = await db
     .update(refreshToken)
     .set({ revokedAt: new Date() })
-    .where(and(eq(refreshToken.id, sessionId), eq(refreshToken.userId, userId), isNull(refreshToken.revokedAt)))
-    .returning({ id: refreshToken.id });
-  if (rows.length === 0) errors.notFound("Session");
+    .where(and(eq(refreshToken.id, sessionId), eq(refreshToken.userId, userId), isNull(refreshToken.revokedAt)));
+  const affected = Array.isArray(result) ? result.length : Number(result?.affectedRows ?? result?.rowsAffected ?? 0);
+  if (affected === 0) errors.notFound("Session");
   return { revoked: true };
 }
 
