@@ -199,10 +199,11 @@ export async function createZone(input: {
   serviceable: boolean;
 }): Promise<ZoneRow> {
   await requireActiveBranch(input.branchId);
-  const [row] = await db
+  const zoneId = prefixedId("zon");
+  await db
     .insert(zone)
     .values({
-      id: prefixedId("zon"),
+      id: zoneId,
       name: input.name,
       branchId: input.branchId,
       minLat: toE6(input.minLat),
@@ -211,9 +212,8 @@ export async function createZone(input: {
       maxLng: toE6(input.maxLng),
       ring: input.ring ? JSON.stringify(input.ring) : null,
       serviceable: input.serviceable,
-    })
-    .returning();
-  return row!;
+    });
+  return (await db.select().from(zone).where(eq(zone.id, zoneId)).limit(1))[0]!;
 }
 
 /**
@@ -251,8 +251,9 @@ export async function updateZone(
     errors.badRequest("The zone's minimum latitude and longitude must be below its maximum.");
   }
   if (Object.keys(next).length === 0) return { before: before!, after: before! };
-  const [after] = await db.update(zone).set(next).where(eq(zone.id, id)).returning();
-  return { before: before!, after: after! };
+  await db.update(zone).set(next).where(eq(zone.id, id));
+  const after = (await db.select().from(zone).where(eq(zone.id, id)).limit(1))[0]!;
+  return { before: before!, after };
 }
 
 export async function zoneCount(): Promise<number> {
