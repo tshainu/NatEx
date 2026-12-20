@@ -11,7 +11,9 @@
  * to the next request without a restart.
  */
 
+import { eq } from "drizzle-orm";
 import { db } from "../../database";
+import { errorChain } from "../../shared/errors";
 import { receiptContact as receiptContactTable, settingValue as settingTable } from "../../database/schema/settings";
 import { MAX_ACCEPTED_WEIGHT_GRAMS } from "../merchants/pricing";
 import { MAX_DELIVERY_ATTEMPTS } from "../parcels/state-machine";
@@ -264,24 +266,23 @@ export async function setSetting(input: {
 }): Promise<{ before: number; after: number }> {
   const before = await settingValue(input.key);
   const now = new Date();
-  await db
-    .insert(settingTable)
-    .values({
+  try {
+    await db.insert(settingTable).values({
       key: input.key,
       value: input.value,
       note: input.note ?? specOf(input.key).note,
       updatedAt: now,
       updatedByName: input.actorName,
-    })
-    .onConflictDoUpdate({
-      target: settingTable.key,
-      set: {
-        value: input.value,
-        note: input.note ?? specOf(input.key).note,
-        updatedAt: now,
-        updatedByName: input.actorName,
-      },
     });
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    await db.update(settingTable).set({
+      value: input.value,
+      note: input.note ?? specOf(input.key).note,
+      updatedAt: now,
+      updatedByName: input.actorName,
+    }).where(eq(settingTable.key, input.key));
+  }
   clearSettingsCache();
   return { before, after: input.value };
 }
@@ -315,23 +316,17 @@ export async function setReceiptContact(input: {
   if (phoneProblem) throw new Error(`Receipt company telephone: ${phoneProblem}`);
   const before = await getReceiptContact();
   const now = new Date();
-  await db
-    .insert(receiptContactTable)
-    .values({
-      id: 1,
-      website: cleanOptionalReceiptWebsite(input.website),
-      companyPhone: cleanOptionalReceiptPhone(input.companyPhone),
-      updatedAt: now,
-      updatedByName: input.actorName,
-    })
-    .onConflictDoUpdate({
-      target: receiptContactTable.id,
-      set: {
-        website: cleanOptionalReceiptWebsite(input.website),
-        companyPhone: cleanOptionalReceiptPhone(input.companyPhone),
-        updatedAt: now,
-        updatedByName: input.actorName,
-      },
-    });
+  const values = {
+    website: cleanOptionalReceiptWebsite(input.website),
+    companyPhone: cleanOptionalReceiptPhone(input.companyPhone),
+    updatedAt: now,
+    updatedByName: input.actorName,
+  };
+  try {
+    await db.insert(receiptContactTable).values({ id: 1, ...values });
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    await db.update(receiptContactTable).set(values).where(eq(receiptContactTable.id, 1));
+  }
   return { before, after: await getReceiptContact() };
 }
