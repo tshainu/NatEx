@@ -82,9 +82,9 @@ export async function claimBatch(limit = 10) {
     const res = await db
       .update(outbox)
       .set({ state: "processing", attempts: row.attempts + 1 })
-      .where(and(eq(outbox.id, row.id), eq(outbox.state, "pending")))
-      .returning({ id: outbox.id });
-    if (res.length > 0) claimed.push(row);
+      .where(and(eq(outbox.id, row.id), eq(outbox.state, "pending")));
+    const affected = Array.isArray(res) ? res.length : Number(res?.affectedRows ?? 0);
+    if (affected > 0) claimed.push(row);
   }
   return claimed;
 }
@@ -174,7 +174,7 @@ export async function retryFailed(id: string): Promise<{ id: string; retried: bo
   const res = await db
     .update(outbox)
     .set({ state: "pending", availableAt: new Date() })
-    .where(and(eq(outbox.id, id), eq(outbox.state, "failed")))
-    .returning({ id: outbox.id });
-  return { id, retried: res.length > 0 };
+    .where(and(eq(outbox.id, id), eq(outbox.state, "failed")));
+  const affected = Array.isArray(res) ? res.length : Number(res?.affectedRows ?? 0);
+  return { id, retried: affected > 0 };
 }

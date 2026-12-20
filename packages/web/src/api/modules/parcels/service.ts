@@ -141,10 +141,11 @@ async function appendParcelEvent(
   input: EventInput,
   executor: DbTransaction | typeof db = db,
 ): Promise<ParcelEventRow> {
-  const [row] = await executor
+  const id = prefixedId("pev");
+  await executor
     .insert(parcelEvent)
     .values({
-      id: prefixedId("pev"),
+      id,
       parcelId: input.parcelId,
       fromStatus: input.fromStatus,
       toStatus: input.toStatus,
@@ -157,8 +158,8 @@ async function appendParcelEvent(
       notes: input.notes ?? null,
       clientId: input.clientId ?? null,
       ts: new Date(),
-    })
-    .returning();
+    });
+  const [row] = await executor.select().from(parcelEvent).where(eq(parcelEvent.id, id)).limit(1);
   return row!;
 }
 
@@ -398,7 +399,7 @@ export async function editAtOriginHub(
   }
 
   const now = new Date();
-  const [updated] = await db
+  const updateResult = await db
     .update(parcel)
     .set({
       weightGrams: input.weightGrams,
@@ -421,8 +422,12 @@ export async function editAtOriginHub(
       destZoneId: input.destZoneId?.trim() || null,
       updatedAt: now,
     })
-    .where(and(eq(parcel.id, row!.id), eq(parcel.status, requiredStatus)))
-    .returning();
+    .where(and(eq(parcel.id, row!.id), eq(parcel.status, requiredStatus)));
+  const updated = Array.isArray(updateResult)
+    ? updateResult[0]
+    : Number(updateResult?.affectedRows ?? 0) > 0
+      ? (await getParcelById(row!.id)) ?? undefined
+      : undefined;
   if (!updated) {
     errors.conflict("Parcel changed state while it was being edited. Reopen it and try again.", {
       awb: row!.awb,
@@ -1227,10 +1232,11 @@ export async function createParcel(
     try {
       row = await db.transaction(async (tx) => {
         await lockAndAssertAwbAvailableForBooking(tx, awb);
-        const [saved] = await tx
+        const parcelId = prefixedId("pcl");
+        await tx
           .insert(parcel)
           .values({
-            id: prefixedId("pcl"),
+            id: parcelId,
             awb,
             merchantId: input.merchantId,
             branchId: input.branchId,
@@ -1257,8 +1263,8 @@ export async function createParcel(
             destZoneId: input.destZoneId ?? null,
             createdAt: now,
             updatedAt: now,
-          })
-          .returning();
+          });
+        const [saved] = await tx.select().from(parcel).where(eq(parcel.id, parcelId)).limit(1);
         if (!saved) throw new Error("The parcel booking was not saved.");
         if ((includesDeliveryCharge && inclusiveQuote && bookingBranch) || additionalAmountCents > 0) {
           await createRetailChargeInTransaction(tx, {
@@ -1534,7 +1540,7 @@ export async function createRetailCounterBooking(
       const id = prefixedId("pcl");
       try {
         const result = await db.transaction(async (tx) => {
-          const [saved] = await tx.insert(parcel).values({
+          await tx.insert(parcel).values({
             id,
             awb,
             merchantId: null,
@@ -1561,7 +1567,8 @@ export async function createRetailCounterBooking(
             destZoneId: input.destZoneId ?? null,
             createdAt: new Date(),
             updatedAt: new Date(),
-          }).returning();
+          });
+          const [saved] = await tx.select().from(parcel).where(eq(parcel.id, id)).limit(1);
           await appendParcelEvent({
             parcelId: id,
             fromStatus: null,
@@ -1784,7 +1791,7 @@ export async function transitionParcel(
     }
     await assertVisible(latest!, actor);
     const now = new Date();
-    const [updated] = await tx
+    const updateResult = await tx
       .update(parcel)
       .set({
         status: to,
@@ -1792,8 +1799,12 @@ export async function transitionParcel(
         codLockedAt: locksCod(to) ? now : latest!.codLockedAt,
         branchId: latest!.branchId,
       })
-      .where(and(eq(parcel.id, latest!.id), eq(parcel.status, from)))
-      .returning();
+      .where(and(eq(parcel.id, latest!.id), eq(parcel.status, from)));
+    const updated = Array.isArray(updateResult)
+      ? updateResult[0]
+      : Number(updateResult?.affectedRows ?? 0) > 0
+        ? (await tx.select().from(parcel).where(eq(parcel.id, latest!.id)).limit(1))[0]
+        : undefined;
     if (!updated) errors.conflict(`Parcel ${row!.awb} changed state concurrently. Re-read and retry.`, { awb: row!.awb });
     const event = await appendParcelEvent({
       parcelId: row!.id,
@@ -1858,8 +1869,13 @@ export async function returnOutForDeliveryToHub(
     const [latest] = await tx.select().from(parcel).where(eq(parcel.id, row!.id)).limit(1);
     if (!latest) errors.notFound(`Parcel ${input.awbOrId}`);
     if (latest!.status !== "OutForDelivery") errors.conflict(`${row!.awb} changed state; refresh and retry.`);
-    const [updated] = await tx.update(parcel).set({ status: targetStatus, updatedAt: new Date() })
-      .where(and(eq(parcel.id, row!.id), eq(parcel.status, "OutForDelivery"))).returning();
+    const updateResult = await tx.update(parcel).set({ status: targetStatus, updatedAt: new Date() })
+      .where(and(eq(parcel.id, row!.id), eq(parcel.status, "OutForDelivery")));
+    const updated = Array.isArray(updateResult)
+      ? updateResult[0]
+      : Number(updateResult?.affectedRows ?? 0) > 0
+        ? (await tx.select().from(parcel).where(eq(parcel.id, row!.id)).limit(1))[0]
+        : undefined;
     if (!updated) errors.conflict(`${row!.awb} changed state; refresh and retry.`);
     const event = await appendParcelEvent({
       parcelId: row!.id,
@@ -2035,7 +2051,7 @@ export async function rollbackDestinationHubReceipt(
     });
   }
 
-  const [updated] = await executor
+  const updateResult = await executor
     .update(parcel)
     .set({ status: "InTransit", branchId: input.originHubId, updatedAt: new Date() })
     .where(
@@ -2045,13 +2061,18 @@ export async function rollbackDestinationHubReceipt(
         eq(parcel.branchId, input.destinationHubId),
       ),
     )
-    .returning({
+    ;
+  const updated = Array.isArray(updateResult)
+    ? updateResult[0]
+    : Number(updateResult?.affectedRows ?? 0) > 0
+      ? (await executor.select({
       id: parcel.id,
       awb: parcel.awb,
       status: parcel.status,
       branchId: parcel.branchId,
       consigneePhone: parcel.consigneePhone,
-    });
+    }).from(parcel).where(eq(parcel.id, input.parcelId)).limit(1))[0]
+      : undefined;
   if (!updated) errors.conflict("Parcel changed state concurrently; no rollback was applied.");
 
   await appendParcelEvent(
@@ -2095,10 +2116,11 @@ export async function seedParcel(
   input: CreateParcelInput & { awb: string; status: ParcelStatus },
   chain: { status: ParcelStatus; actorName: string; actorRole: string; at: Date }[],
 ) {
-  const [row] = await db
+  const id = prefixedId("pcl");
+  await db
     .insert(parcel)
     .values({
-      id: prefixedId("pcl"),
+      id,
       awb: input.awb,
       merchantId: input.merchantId,
       branchId: input.branchId,
@@ -2121,8 +2143,8 @@ export async function seedParcel(
       destZoneId: input.destZoneId ?? null,
       createdAt: chain[0]?.at ?? new Date(),
       updatedAt: chain[chain.length - 1]?.at ?? new Date(),
-    })
-    .returning();
+    });
+  const [row] = await db.select().from(parcel).where(eq(parcel.id, id)).limit(1);
 
   let previous: ParcelStatus | null = null;
   for (const step of chain) {
@@ -2156,11 +2178,12 @@ export async function incrementDeliveryAttempts(
   parcelId: string,
   executor: DbTransaction | typeof db = db,
 ): Promise<number> {
-  const [updated] = await executor
+  await executor
     .update(parcel)
     .set({ deliveryAttempts: sql`${parcel.deliveryAttempts} + 1`, updatedAt: new Date() })
-    .where(eq(parcel.id, parcelId))
-    .returning({ deliveryAttempts: parcel.deliveryAttempts });
+    .where(eq(parcel.id, parcelId));
+  const [updated] = await executor.select({ deliveryAttempts: parcel.deliveryAttempts })
+    .from(parcel).where(eq(parcel.id, parcelId)).limit(1);
   if (!updated) errors.notFound(`Parcel ${parcelId}`);
   return updated!.deliveryAttempts;
 }
@@ -2197,7 +2220,7 @@ export async function updateDeliveryDetails(
   }
   if (changes.length === 0) return row!;
 
-  const [updated] = await db
+  await db
     .update(parcel)
     .set({
       destAddress: patch.destAddress ?? row!.destAddress,
@@ -2207,8 +2230,8 @@ export async function updateDeliveryDetails(
       destLng: patch.destAddress ? (patch.destLng ?? null) : row!.destLng,
       updatedAt: new Date(),
     })
-    .where(eq(parcel.id, parcelId))
-    .returning();
+    .where(eq(parcel.id, parcelId));
+  const [updated] = await db.select().from(parcel).where(eq(parcel.id, parcelId)).limit(1);
 
   await appendParcelEvent({
     parcelId,
