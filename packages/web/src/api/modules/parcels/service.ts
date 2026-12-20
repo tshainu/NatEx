@@ -1800,11 +1800,12 @@ export async function transitionParcel(
         branchId: latest!.branchId,
       })
       .where(and(eq(parcel.id, latest!.id), eq(parcel.status, from)));
-    const updated = Array.isArray(updateResult)
-      ? updateResult[0]
-      : Number(updateResult?.affectedRows ?? 0) > 0
-        ? (await tx.select().from(parcel).where(eq(parcel.id, latest!.id)).limit(1))[0]
-        : undefined;
+    const affectedRows = Array.isArray(updateResult)
+      ? Number(updateResult[0]?.affectedRows ?? updateResult[0]?.rowsAffected ?? 0)
+      : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+    const updated = affectedRows > 0
+      ? (await tx.select().from(parcel).where(eq(parcel.id, latest!.id)).limit(1))[0]
+      : undefined;
     if (!updated) errors.conflict(`Parcel ${row!.awb} changed state concurrently. Re-read and retry.`, { awb: row!.awb });
     const event = await appendParcelEvent({
       parcelId: row!.id,

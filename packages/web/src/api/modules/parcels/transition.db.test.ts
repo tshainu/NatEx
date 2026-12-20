@@ -36,6 +36,7 @@ import {
   isLegalTransition,
   isTerminal,
   legalNext,
+  roleMayCommand,
   type ParcelStatus,
 } from "./state-machine";
 
@@ -219,7 +220,10 @@ describe(`illegal transitions through transitionParcel (${ILLEGAL.length})`, () 
 // ── Roles ────────────────────────────────────────────────────────────────────
 
 const ROLE_REFUSALS: [Role, ParcelStatus, ParcelStatus][] = LEGAL.flatMap(([f, t]) =>
-  ALL_ROLES.filter((r) => !TRANSITION_ROLES[t].includes(r)).map(
+  // Regional-manager branch scope is covered by the scope tests; keep this
+  // matrix focused on transition authorization. super_admin and nos_admin
+  // intentionally map to the effective admin role in roleMayCommand().
+  ALL_ROLES.filter((r) => r !== "regional_manager" && !roleMayCommand(r, t)).map(
     (r) => [r, f, t] as [Role, ParcelStatus, ParcelStatus],
   ),
 );
