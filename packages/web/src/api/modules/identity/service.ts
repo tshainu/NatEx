@@ -700,9 +700,10 @@ export async function createRegion(input: { name: string; managerUserId?: string
     if (!manager) errors.badRequest("Select an active staff member as Regional Manager.");
     if (!rolesOf(manager!).includes("regional_manager")) errors.badRequest("The assigned staff member must have the Regional Manager (RM) role.");
   }
-  const [created] = await db.insert(region).values({ id: prefixedId("reg"), name, managerUserId: input.managerUserId ?? null }).returning();
-  await db.insert(regionBranch).values(selectedBranches.map((branchId) => ({ regionId: created!.id, branchId })));
-  return (await listRegions()).find((row) => row.id === created!.id)!;
+  const regionId = prefixedId("reg");
+  await db.insert(region).values({ id: regionId, name, managerUserId: input.managerUserId ?? null });
+  await db.insert(regionBranch).values(selectedBranches.map((branchId) => ({ regionId, branchId })));
+  return (await listRegions()).find((row) => row.id === regionId)!;
 }
 
 export async function updateRegion(input: { id: string; name: string; managerUserId?: string | null; branchIds: string[] }) {
@@ -925,10 +926,11 @@ export async function createUser(input: {
   }
   const passwordHash = input.password ? await hashSecret(input.password) : null;
 
-  const [row] = await executor
+  const userId = prefixedId("usr");
+  await executor
     .insert(user)
     .values({
-      id: prefixedId("usr"),
+      id: userId,
       branchId: input.branchId,
       role: roles[0]!,
       roles: JSON.stringify(roles),
@@ -938,8 +940,8 @@ export async function createUser(input: {
       passwordHash,
       merchantId: input.merchantId ?? null,
       status: "active",
-    })
-    .returning();
+    });
+  const row = (await executor.select().from(user).where(eq(user.id, userId)).limit(1))[0];
   return toIdentityUser(row!);
 }
 
@@ -953,10 +955,12 @@ export function dedupeRoles(roles: readonly string[]): Role[] {
 }
 
 export async function setUserStatus(userId: string, status: "active" | "suspended") {
-  const [row] = await db.update(user).set({ status }).where(eq(user.id, userId)).returning();
-  if (!row) errors.notFound("User");
+  const updateResult = await db.update(user).set({ status }).where(eq(user.id, userId));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? updateResult?.rowsAffected ?? 0);
+  if (affected === 0) errors.notFound("User");
   if (status === "suspended") await revokeAllSessions(userId);
-  return toIdentityUser(row!);
+  const row = (await db.select().from(user).where(eq(user.id, userId)).limit(1))[0]!;
+  return toIdentityUser(row);
 }
 
 export async function createBranch(input: {
@@ -972,10 +976,11 @@ export async function createBranch(input: {
   const phoneProblem = receiptPhoneProblem(input.phone);
   if (phoneProblem) errors.badRequest(`Branch telephone: ${phoneProblem}`, { field: "phone" });
   await validateBranchParent({ type: input.type, parentHubId: input.parentHubId });
-  const [row] = await db
+  const branchId = prefixedId("brn");
+  await db
     .insert(branch)
     .values({
-      id: prefixedId("brn"),
+      id: branchId,
       code: input.code.toUpperCase(),
       name: input.name,
       address: input.address,
@@ -984,9 +989,8 @@ export async function createBranch(input: {
       lng: input.lngE6 ?? null,
       type: input.type,
       parentHubId: input.parentHubId ?? null,
-    })
-    .returning();
-  return row;
+    });
+  return (await db.select().from(branch).where(eq(branch.id, branchId)).limit(1))[0]!;
 }
 
 /** Active-session count per user, for the admin portal. */
@@ -1003,6 +1007,6 @@ export async function removeRegion(id: string) {
   const existing = (await listRegions()).find((item) => item.id === id);
   if (!existing) errors.notFound("Region");
   if (existing!.status !== "active") errors.conflict("This region is already inactive.");
-  const [updated] = await db.update(region).set({ status: "inactive" }).where(eq(region.id, id)).returning();
-  return (await listRegions()).find((row) => row.id === updated!.id)!;
+  await db.update(region).set({ status: "inactive" }).where(eq(region.id, id));
+  return (await listRegions()).find((row) => row.id === id)!;
 }
