@@ -22,7 +22,9 @@
  * float — §9: "Never use float or double for money."
  */
 
+import { and, eq } from "drizzle-orm";
 import { db } from "../../database";
+import { errorChain } from "../../shared/errors";
 import { codFinanceConfig } from "../../database/schema/cod";
 
 export const CONFIG_KEYS = {
@@ -288,9 +290,8 @@ export async function setConfigValue(input: {
   }
   // Upsert: an unseeded database must not swallow an edit as a 0-row UPDATE.
   const seed = CONFIG_SEED.find((s) => s.key === input.key)!;
-  await db
-    .insert(codFinanceConfig)
-    .values({
+  try {
+    await db.insert(codFinanceConfig).values({
       key: input.key,
       value: input.value,
       unit: seed.unit,
@@ -298,16 +299,16 @@ export async function setConfigValue(input: {
       note: input.note ?? seed.note,
       updatedAt: new Date(),
       updatedByName: input.actorName ?? null,
-    })
-    .onConflictDoUpdate({
-      target: codFinanceConfig.key,
-      set: {
-        value: input.value,
-        note: input.note,
-        updatedAt: new Date(),
-        updatedByName: input.actorName ?? null,
-      },
     });
+  } catch (error) {
+    if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    await db.update(codFinanceConfig).set({
+      value: input.value,
+      note: input.note,
+      updatedAt: new Date(),
+      updatedByName: input.actorName ?? null,
+    }).where(eq(codFinanceConfig.key, input.key));
+  }
   clearConfigCache();
 }
 
