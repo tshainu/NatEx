@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../database";
 import { rateLimit } from "../database/schema/shared";
-import { errors } from "../shared/errors";
+import { errorChain, errors } from "../shared/errors";
 import type { DbTransaction } from "../database/transaction";
 
 /**
@@ -27,10 +27,11 @@ export async function consumeToken(
   const [existing] = await executor.select().from(rateLimit).where(eq(rateLimit.bucket, bucketKey));
 
   if (!existing) {
-    await executor
-      .insert(rateLimit)
-      .values({ bucket: bucketKey, tokens: spec.capacity - 1, refilledAt: now })
-      .onConflictDoNothing();
+    try {
+      await executor.insert(rateLimit).values({ bucket: bucketKey, tokens: spec.capacity - 1, refilledAt: now });
+    } catch (error) {
+      if (!/duplicate entry|duplicate key|unique constraint failed/i.test(errorChain(error))) throw error;
+    }
     return;
   }
 
