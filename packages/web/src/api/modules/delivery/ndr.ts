@@ -324,8 +324,7 @@ export async function openOrUpdateNdr(params: {
   const NDR_SLA_HOURS = await settingValue(SETTING_KEYS.NDR_SLA_HOURS);
 
   if (existing) {
-    const [updated] = await db
-      .update(ndr)
+    await db.update(ndr)
       .set({
         attempts,
         lastReasonCode: reason.code,
@@ -337,15 +336,16 @@ export async function openOrUpdateNdr(params: {
         actionedByName: actor.name,
         slaDueAt: hoursFromNow(NDR_SLA_HOURS),
       })
-      .where(eq(ndr.id, existing.id))
-      .returning();
+      .where(eq(ndr.id, existing.id));
+    const updated = (await db.select().from(ndr).where(eq(ndr.id, existing.id)).limit(1))[0];
     return { ndr: updated!, isNew: false };
   }
 
-  const [row] = await db
+  const id = prefixedId("ndr");
+  await db
     .insert(ndr)
     .values({
-      id: prefixedId("ndr"),
+      id,
       parcelId: p.id,
       awb: p.awb,
       branchId: p.branchId,
@@ -356,8 +356,8 @@ export async function openOrUpdateNdr(params: {
       state: "open",
       slaDueAt: hoursFromNow(NDR_SLA_HOURS),
       raisedAt: new Date(),
-    })
-    .returning();
+    });
+  const [row] = await db.select().from(ndr).where(eq(ndr.id, id)).limit(1);
 
   return { ndr: row!, isNew: true };
 }
@@ -370,8 +370,7 @@ export async function resolveNdrForParcel(
 ): Promise<NdrRow | null> {
   const live = await liveNdrForParcel(parcelId);
   if (!live) return null;
-  const [row] = await db
-    .update(ndr)
+  await db.update(ndr)
     .set({
       state: "resolved",
       closedAt: new Date(),
@@ -379,8 +378,8 @@ export async function resolveNdrForParcel(
       actionedByName: actor.name,
       actionedAt: new Date(),
     })
-    .where(eq(ndr.id, live.id))
-    .returning();
+    .where(eq(ndr.id, live.id));
+  const row = (await db.select().from(ndr).where(eq(ndr.id, live.id)).limit(1))[0];
   return row ?? null;
 }
 
@@ -604,15 +603,19 @@ export async function instructNdr(
       if (!current) throw new Error(`NDR ${row!.id} disappeared while scheduling its reattempt.`);
       const alreadyQueuedForThisSchedule = current.rescheduleSmsKey === scheduleKey && current.rescheduleSmsState !== null;
       const smsState = alreadyQueuedForThisSchedule ? current.rescheduleSmsState : "queued";
-      const [schedule] = await tx
+      const scheduleResult = await tx
         .update(ndr)
         .set({
           ...updateValues,
           rescheduleSmsKey: scheduleKey,
           rescheduleSmsState: smsState,
         })
-        .where(eq(ndr.id, row!.id))
-        .returning();
+        .where(eq(ndr.id, row!.id));
+      const schedule = Array.isArray(scheduleResult)
+        ? scheduleResult[0]
+        : Number(scheduleResult?.affectedRows ?? 0) > 0
+          ? (await tx.select().from(ndr).where(eq(ndr.id, row!.id)).limit(1))[0]
+          : undefined;
       if (!schedule) throw new Error(`NDR ${row!.id} disappeared while scheduling its reattempt.`);
 
       if (!alreadyQueuedForThisSchedule) {
@@ -633,8 +636,8 @@ export async function instructNdr(
       return schedule;
     });
   } else {
-    const [schedule] = await db.update(ndr).set(updateValues).where(eq(ndr.id, row!.id)).returning();
-    updated = schedule;
+    await db.update(ndr).set(updateValues).where(eq(ndr.id, row!.id));
+    updated = (await db.select().from(ndr).where(eq(ndr.id, row!.id)).limit(1))[0];
   }
 
   return { ndr: updated!, parcel: parcelAfter, rto: rtoRow };
@@ -642,7 +645,7 @@ export async function instructNdr(
 
 /** Claim once before the gateway call; a replay or crash can never send this schedule twice. */
 export async function claimRescheduleSms(ndrId: string, scheduleKey: string): Promise<boolean> {
-  const claimed = await db
+  const claimResult = await db
     .update(ndr)
     .set({ rescheduleSmsState: "sending" })
     .where(
@@ -652,8 +655,12 @@ export async function claimRescheduleSms(ndrId: string, scheduleKey: string): Pr
         eq(ndr.state, "reattempt_scheduled"),
         eq(ndr.rescheduleSmsState, "queued"),
       ),
-    )
-    .returning({ id: ndr.id });
+    );
+  const claimed = Array.isArray(claimResult)
+    ? claimResult
+    : Number(claimResult?.affectedRows ?? 0) > 0
+      ? [{ id: ndrId }]
+      : [];
   return claimed.length > 0;
 }
 
@@ -685,8 +692,7 @@ export async function closeNdr(
   if (!isLive(row!.state)) {
     errors.conflict(`NDR ${row!.awb} is already ${row!.state}.`, { state: row!.state });
   }
-  const [updated] = await db
-    .update(ndr)
+  await db.update(ndr)
     .set({
       state: "closed",
       closedAt: new Date(),
@@ -694,9 +700,8 @@ export async function closeNdr(
       actionedAt: new Date(),
       actionedByName: actor.name,
     })
-    .where(eq(ndr.id, row!.id))
-    .returning();
-  return updated!;
+    .where(eq(ndr.id, row!.id));
+  return (await db.select().from(ndr).where(eq(ndr.id, row!.id)).limit(1))[0]!;
 }
 
 // ----------------------------------------------------------------------- RTO
@@ -749,10 +754,11 @@ export async function initiateRto(
     actor,
   );
 
-  const [row] = await db
+  const rtoId = prefixedId("rto");
+  await db
     .insert(rto)
     .values({
-      id: prefixedId("rto"),
+      id: rtoId,
       parcelId: parcelRow!.id,
       awb: parcelRow!.awb,
       branchId: moved.parcel.branchId,
@@ -764,8 +770,8 @@ export async function initiateRto(
       initiatedAt: new Date(),
       initiatedByName: actor.name,
       notes: input.notes ?? null,
-    })
-    .returning();
+    });
+  const [row] = await db.select().from(rto).where(eq(rto.id, rtoId)).limit(1);
 
   // The NDR queue is done with this parcel — its fate is decided.
   const liveNdr = await liveNdrForParcel(parcelRow!.id);
@@ -855,11 +861,10 @@ export async function dispatchRto(
     actor,
   );
 
-  const [updated] = await db
-    .update(rto)
+  await db.update(rto)
     .set({ state: "in_transit", dispatchedAt: new Date() })
-    .where(eq(rto.id, row!.id))
-    .returning();
+    .where(eq(rto.id, row!.id));
+  const updated = (await db.select().from(rto).where(eq(rto.id, row!.id)).limit(1))[0];
 
   return { rto: updated!, parcel: moved.parcel };
 }
@@ -934,16 +939,15 @@ export async function deliverRto(
   );
 
   const now = new Date();
-  const [updated] = await db
-    .update(rto)
+  await db.update(rto)
     .set({
       state: "delivered",
       deliveredAt: now,
       receivedByName: input.receivedByName.trim(),
       notes: input.notes ?? row!.notes,
     })
-    .where(eq(rto.id, row!.id))
-    .returning();
+    .where(eq(rto.id, row!.id));
+  const updated = (await db.select().from(rto).where(eq(rto.id, row!.id)).limit(1))[0];
 
   await enqueue("notify.dispatch", {
     templateKey: "parcel.rto_delivered",
