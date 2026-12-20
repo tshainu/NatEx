@@ -199,10 +199,11 @@ export async function createMerchant(
   const branchId = input.branchId;
   await requireActiveBranch(branchId);
 
-  const [row] = await executor
+  const merchantId = prefixedId("mch");
+  await executor
     .insert(merchant)
     .values({
-      id: prefixedId("mch"),
+      id: merchantId,
       branchId,
       pickupRiderId: input.pickupRiderId ?? null,
       name: input.name.trim(),
@@ -215,9 +216,8 @@ export async function createMerchant(
       codEnabled: input.codEnabled,
       podPolicy: input.podPolicy,
       status: "active",
-    })
-    .returning();
-  return row!;
+    });
+  return (await executor.select().from(merchant).where(eq(merchant.id, merchantId)).limit(1))[0]!;
 }
 
 export type StaffOnboardingInput = Omit<CreateMerchantInput, "branchId">;
@@ -232,16 +232,17 @@ export async function createStaffOnboardingRequest(
   const branchId = actor.branchId;
   if (!branchId) errors.forbidden("An allocated branch is required to submit an onboarding request.");
   await requireActiveBranch(branchId);
-  const [row] = await db.insert(merchantOnboardingRequest).values({
-    id: prefixedId("mon"), branchId, name: input.name.trim(),
+  const requestId = prefixedId("mon");
+  await db.insert(merchantOnboardingRequest).values({
+    id: requestId, branchId, name: input.name.trim(),
     pickupRiderId: input.pickupRiderId ?? null, vatNo: input.vatNo?.trim() || null,
     address: input.address.trim(), lat: input.lat ?? null, lng: input.lng ?? null,
     contactName: input.contactName.trim(), contactPhone: input.contactPhone.trim(),
     codEnabled: input.codEnabled, podPolicy: input.podPolicy,
     createdById: actor.userId, createdByName: actor.name, status: "pending",
     createdAt: now, approvedAt: null, approvedById: null, approvedByName: null, approvedMerchantId: null,
-  }).returning();
-  return row!;
+  });
+  return (await db.select().from(merchantOnboardingRequest).where(eq(merchantOnboardingRequest.id, requestId)).limit(1))[0]!;
 }
 
 function assertOnboardingRequestRole(scope: Principal): void {
@@ -325,14 +326,15 @@ export async function markStaffOnboardingApproved(
   executor: DbTransaction | typeof db,
   now = new Date(),
 ): Promise<void> {
-  const [updated] = await executor.update(merchantOnboardingRequest).set({
+  const updateResult = await executor.update(merchantOnboardingRequest).set({
     status: "approved", approvedAt: now, approvedById: actor.userId,
     approvedByName: actor.name, approvedMerchantId: merchantId,
   }).where(and(
     eq(merchantOnboardingRequest.id, id),
     eq(merchantOnboardingRequest.status, "pending"),
-  )).returning({ id: merchantOnboardingRequest.id });
-  if (!updated) errors.conflict("This onboarding request has already been approved or is unavailable.");
+  ));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) errors.conflict("This onboarding request has already been approved or is unavailable.");
 }
 
 /** Create once by persistent submission UUID and atomically enforce the phone cooldown. */
@@ -443,12 +445,14 @@ export async function getRegistrationRequest(id: string) {
 
 /** Reject only a new public application; rejected rows remain auditable but are never listed. */
 export async function rejectRegistrationRequest(id: string) {
-  const [row] = await db
+  const updateResult = await db
     .update(merchantRegistrationRequest)
     .set({ status: "rejected" })
-    .where(and(eq(merchantRegistrationRequest.id, id), eq(merchantRegistrationRequest.status, "new")))
-    .returning({ id: merchantRegistrationRequest.id, status: merchantRegistrationRequest.status });
-  if (!row) errors.conflict("Only a new merchant registration request can be rejected.");
+    .where(and(eq(merchantRegistrationRequest.id, id), eq(merchantRegistrationRequest.status, "new")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) errors.conflict("Only a new merchant registration request can be rejected.");
+  const row = (await db.select({ id: merchantRegistrationRequest.id, status: merchantRegistrationRequest.status })
+    .from(merchantRegistrationRequest).where(eq(merchantRegistrationRequest.id, id)).limit(1))[0];
   return row!;
 }
 
@@ -472,15 +476,17 @@ export async function claimRegistrationSms(id: string, stage: RegistrationSmsSta
     inArray(stateColumn, ["queued", "failed"]),
     ...(stage === "confirmation" ? [eq(merchantRegistrationRequest.status, "converted")] : []),
   ];
-  const [row] = await db
+  const updateResult = await db
     .update(merchantRegistrationRequest)
     .set(stage === "receipt" ? { receiptSmsState: "sending" } : { confirmationSmsState: "sending" })
-    .where(and(...conditions))
-    .returning({
-      id: merchantRegistrationRequest.id,
-      phone: merchantRegistrationRequest.phone,
-      merchantId: merchantRegistrationRequest.merchantId,
-    });
+    .where(and(...conditions));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) return null;
+  const row = (await db.select({
+    id: merchantRegistrationRequest.id,
+    phone: merchantRegistrationRequest.phone,
+    merchantId: merchantRegistrationRequest.merchantId,
+  }).from(merchantRegistrationRequest).where(eq(merchantRegistrationRequest.id, id)).limit(1))[0];
   return row ?? null;
 }
 
@@ -507,12 +513,12 @@ export async function convertRegistrationRequest(
     sealedCredential?: string;
   },
 ): Promise<void> {
-  const [updated] = await executor
+  const updateResult = await executor
     .update(merchantRegistrationRequest)
     .set({ status: "converted", merchantId, convertedAt: now, confirmationSmsState: "queued" })
-    .where(and(eq(merchantRegistrationRequest.id, id), eq(merchantRegistrationRequest.status, "new")))
-    .returning({ id: merchantRegistrationRequest.id });
-  if (!updated) errors.conflict("This registration request has already been converted or is unavailable.");
+    .where(and(eq(merchantRegistrationRequest.id, id), eq(merchantRegistrationRequest.status, "new")));
+  const affected = Array.isArray(updateResult) ? updateResult.length : Number(updateResult?.affectedRows ?? 0);
+  if (affected === 0) errors.conflict("This registration request has already been converted or is unavailable.");
   await enqueue("merchant_registration.sms", {
     registrationRequestId: id,
     stage: "confirmation",
@@ -529,12 +535,10 @@ export async function setMerchantStatus(
   if (scope.role !== "admin" && before.status !== "active" && before.status !== "suspended") {
     errors.forbidden("Only Admin can change the status of a merchant that has not completed onboarding approval.");
   }
-  const [row] = await db
-    .update(merchant)
+  await db.update(merchant)
     .set({ status })
-    .where(eq(merchant.id, id))
-    .returning();
-  return row!;
+    .where(eq(merchant.id, id));
+  return (await db.select().from(merchant).where(eq(merchant.id, id)).limit(1))[0]!;
 }
 
 export interface MerchantPatch {
@@ -574,7 +578,8 @@ export async function updateMerchant(
   if (patch.codEnabled !== undefined) next.codEnabled = patch.codEnabled;
   if (patch.podPolicy !== undefined) next.podPolicy = patch.podPolicy;
   if (Object.keys(next).length === 0) return { before, after: before };
-  const [after] = await db.update(merchant).set(next).where(eq(merchant.id, id)).returning();
+  await db.update(merchant).set(next).where(eq(merchant.id, id));
+  const after = (await db.select().from(merchant).where(eq(merchant.id, id)).limit(1))[0];
   return { before, after: after! };
 }
 
@@ -602,7 +607,7 @@ export async function merchantCount(): Promise<number> {
 export async function seedMerchant(
   input: CreateMerchantInput & { id: string },
 ): Promise<MerchantRow> {
-  const [row] = await db
+  await db
     .insert(merchant)
     .values({
       id: input.id,
@@ -618,7 +623,6 @@ export async function seedMerchant(
       codEnabled: input.codEnabled,
       podPolicy: input.podPolicy,
       status: "active",
-    })
-    .returning();
-  return row!;
+    });
+  return (await db.select().from(merchant).where(eq(merchant.id, input.id)).limit(1))[0]!;
 }
