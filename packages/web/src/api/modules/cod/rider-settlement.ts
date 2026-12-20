@@ -197,7 +197,7 @@ export async function submit(input: { runsheetId: string; clientId: string; paym
     const replay = await tx.select().from(riderSettlement).where(eq(riderSettlement.clientId, input.clientId)).limit(1);
     if (replay[0]) return getSettlement(replay[0].id);
     const id = prefixedId("rst");
-    const { result: [header] } = await insertWithFreshCode("rider_settlement", () => mintDocumentCode("RDS", colomboToday()), (code) => tx.insert(riderSettlement).values({ id, code, riderId: sheet.riderId, riderName: sheet.riderName, runsheetId: sheet.id, runsheetCode: sheet.code, branchId: sheet.branchId, status: "submitted", paymentMethod: input.paymentMethod, remark: input.remark?.trim() || null, settledCents: input.amountCents, codSettledCents, deliveryChargeSettledCents, additionalChargeSettledCents, submittedById: actor.userId, submittedByName: actor.name, submittedByRole: actor.role, clientId: input.clientId }).returning());
+    const { result: header } = await insertWithFreshCode("rider_settlement", () => mintDocumentCode("RDS", colomboToday()), (code) => async (code) => { await tx.insert(riderSettlement).values({ id, code, riderId: sheet.riderId, riderName: sheet.riderName, runsheetId: sheet.id, runsheetCode: sheet.code, branchId: sheet.branchId, status: "submitted", paymentMethod: input.paymentMethod, remark: input.remark?.trim() || null, settledCents: input.amountCents, codSettledCents, deliveryChargeSettledCents, additionalChargeSettledCents, submittedById: actor.userId, submittedByName: actor.name, submittedByRole: actor.role, clientId: input.clientId }).; return (await tx.select().from(riderSettlement).where(eq(riderSettlement.id, id)).limit(1))[0]!; });
     await tx.insert(riderSettlementItem).values(chosen.map((item) => ({ id: prefixedId("rsi"), settlementId: id, runsheetItemId: item.runsheetItemId, parcelId: item.parcelId, awb: item.awb, merchantId: item.merchantId, merchantName: item.merchantName, codAmountCents: item.codAmountCents, deliveryChargeCents: item.deliveryChargeCents, additionalChargeCents: item.additionalChargeCents, deliveryChargeIncludedInCod: item.codIncludesDeliveryCharge, settledCents: item.settledCents, remainingCents: item.remainingCents })));
     await auditInsert({ entity: "rider_settlement", entityId: id, action: "rider_settlement.submitted", actor, after: header }, tx);
     return header!;
@@ -219,7 +219,7 @@ export async function receive(input: { runsheetId: string; clientId: string; pay
     const replay = await tx.select().from(riderSettlement).where(eq(riderSettlement.clientId, input.clientId)).limit(1);
     if (replay[0]) return getSettlement(replay[0].id);
     const id = prefixedId("rst");
-    const { result: [header] } = await insertWithFreshCode("rider_settlement", () => mintDocumentCode("RDS", colomboToday()), (code) => tx.insert(riderSettlement).values({ id, code, riderId: sheet.riderId, riderName: sheet.riderName, runsheetId: sheet.id, runsheetCode: sheet.code, branchId: sheet.branchId, status: "confirmed", paymentMethod: input.paymentMethod, remark: input.remark?.trim() || null, settledCents: input.amountCents, codSettledCents, deliveryChargeSettledCents, additionalChargeSettledCents, submittedById: actor.userId, submittedByName: actor.name, submittedByRole: actor.role, confirmedById: actor.userId, confirmedByName: actor.name, confirmedAt: new Date(), clientId: input.clientId }).returning());
+    const { result: header } = await insertWithFreshCode("rider_settlement", () => mintDocumentCode("RDS", colomboToday()), (code) => async (code) => { await tx.insert(riderSettlement).values({ id, code, riderId: sheet.riderId, riderName: sheet.riderName, runsheetId: sheet.id, runsheetCode: sheet.code, branchId: sheet.branchId, status: "confirmed", paymentMethod: input.paymentMethod, remark: input.remark?.trim() || null, settledCents: input.amountCents, codSettledCents, deliveryChargeSettledCents, additionalChargeSettledCents, submittedById: actor.userId, submittedByName: actor.name, submittedByRole: actor.role, confirmedById: actor.userId, confirmedByName: actor.name, confirmedAt: new Date(), clientId: input.clientId }).; return (await tx.select().from(riderSettlement).where(eq(riderSettlement.id, id)).limit(1))[0]!; });
     await tx.insert(riderSettlementItem).values(chosen.map((item) => ({ id: prefixedId("rsi"), settlementId: id, runsheetItemId: item.runsheetItemId, parcelId: item.parcelId, awb: item.awb, merchantId: item.merchantId, merchantName: item.merchantName, codAmountCents: item.codAmountCents, deliveryChargeCents: item.deliveryChargeCents, additionalChargeCents: item.additionalChargeCents, deliveryChargeIncludedInCod: item.codIncludesDeliveryCharge, settledCents: item.settledCents, remainingCents: item.remainingCents })));
     await auditInsert({ entity: "rider_settlement", entityId: id, action: "rider_settlement.received", actor, after: header }, tx);
     return header!;
@@ -244,7 +244,12 @@ export async function decide(input: { id: string; decision: "confirmed" | "rejec
     const [locked] = await tx.select().from(riderSettlement).where(eq(riderSettlement.id, input.id));
     if (!locked || locked.status !== "submitted") errors.conflict("This settlement has already been decided.");
     const update = { status: input.decision, confirmedById: actor.userId, confirmedByName: actor.name, confirmedAt: new Date(), rejectionReason: input.decision === "rejected" ? input.reason!.trim() : null } as const;
-    const [updated] = await tx.update(riderSettlement).set(update).where(and(eq(riderSettlement.id, input.id), eq(riderSettlement.status, "submitted"))).returning();
+    const updateResult = await tx.update(riderSettlement).set(update).where(and(eq(riderSettlement.id, input.id), eq(riderSettlement.status, "submitted")));
+    const updated = Array.isArray(updateResult)
+      ? updateResult[0]
+      : Number(updateResult?.affectedRows ?? 0) > 0
+        ? (await tx.select().from(riderSettlement).where(eq(riderSettlement.id, input.id)).limit(1))[0]
+        : undefined;
     if (!updated) errors.conflict("This settlement has already been decided.");
     await auditInsert({ entity: "rider_settlement", entityId: input.id, action: `rider_settlement.${input.decision}`, actor, before: locked, after: updated }, tx);
     return updated!;
