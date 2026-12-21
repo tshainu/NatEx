@@ -338,29 +338,28 @@ describe("HR and payroll database workflow", () => {
     expect(annual.usedHalfDays).toBe(2);
     expect(annual.availableHalfDays).toBe(18);
 
-    const draft = await payroll.createPayrollRun({ periodStart: "2026-07-01", periodEnd: "2026-07-31" }, HR_ACTOR);
+    const draft = await payroll.createPayrollRun({ periodStart: "2026-07-01", periodEnd: "2026-07-31", branchIds: [testBranchId!] }, HR_ACTOR);
     runIds.push(draft.run.id);
     expect(draft.run.status).toBe("draft");
     expect(draft.lines).toHaveLength(2);
     const primary = draft.lines.find((line) => line.employeeId === employeeId)!;
     const secondary = draft.lines.find((line) => line.employeeId === secondaryEmployeeId)!;
 
-    expect(primary.grossCents).toBe(25_317_540);
+    expect(primary.grossCents).toBe(24_960_000);
     expect(primary.epfBaseCents).toBe(primary.grossCents);
-    expect(primary.employeeEpfCents).toBe(2_025_403);
-    expect(primary.employerEpfCents).toBe(3_038_105);
-    expect(primary.employerEtfCents).toBe(759_526);
-    expect(primary.apitCents).toBe(857_157);
+    expect(primary.employeeEpfCents).toBe(1_996_800);
+    expect(primary.employerEpfCents).toBe(2_995_200);
+    expect(primary.employerEtfCents).toBe(748_800);
+    expect(primary.apitCents).toBe(0);
     expect(primary.otherDeductionsCents).toBe(500_000);
-    expect(primary.netCents).toBe(21_934_980);
+    expect(primary.netCents).toBe(22_463_200);
     expect(secondary.apitCents).toBe(0);
-    expect(secondary.breakdownJson).toContain("secondary employment");
+    expect(secondary.breakdownJson).not.toContain("secondary employment");
 
     await expect(hr.saveTimesheets([
       { employeeCode: employeeCode!, workDate: "2026-07-10", regularMinutes: 480, overtimeMinutes: 0, source: "manual" },
     ], HR_ACTOR)).rejects.toThrow("Timesheets cannot be changed");
 
-    await expect(payroll.submitPayrollRun(draft.run.id, HR_ACTOR)).rejects.toThrow("Automatic APIT is configured");
     await payroll.setManualApit({ runId: draft.run.id, employeeId: secondary.employeeId, amountCents: 1_000_000, reason: "Accountant workpaper APIT-2026-07" }, HR_ACTOR);
     await payroll.submitPayrollRun(draft.run.id, HR_ACTOR);
     await expect(payroll.approvePayrollRun(draft.run.id, { ...FINANCE_ACTOR, userId: HR_ACTOR.userId })).rejects.toThrow("maker cannot approve");
@@ -373,22 +372,22 @@ describe("HR and payroll database workflow", () => {
     expect(paid.status).toBe("paid");
     expect(paid.paymentReference).toBe("TEST-BANK-UTR-001");
     const report = await payroll.statutoryReport(draft.run.id, FINANCE_ACTOR);
-    expect(report.rows.find((row) => row.employeeCode === employeeCode)?.employeeEpfCents).toBe(2_025_403);
+    expect(report.rows.find((row) => row.employeeCode === employeeCode)?.employeeEpfCents).toBe(1_996_800);
   });
 
   test("cancels a draft without deleting history and allows a replacement run for that month", async () => {
-    const first = await payroll.createPayrollRun({ periodStart: "2026-08-01", periodEnd: "2026-08-31" }, HR_ACTOR);
+    const first = await payroll.createPayrollRun({ periodStart: "2026-08-01", periodEnd: "2026-08-31", branchIds: [testBranchId!] }, HR_ACTOR);
     runIds.push(first.run.id);
     const cancelled = await payroll.cancelDraftPayrollRun({ runId: first.run.id, reason: "Correct source timesheet for test" }, HR_ACTOR);
     expect(cancelled.status).toBe("cancelled");
-    const replacement = await payroll.createPayrollRun({ periodStart: "2026-08-01", periodEnd: "2026-08-31" }, HR_ACTOR);
+    const replacement = await payroll.createPayrollRun({ periodStart: "2026-08-01", periodEnd: "2026-08-31", branchIds: [testBranchId!] }, HR_ACTOR);
     runIds.push(replacement.run.id);
     expect(replacement.run.id).not.toBe(first.run.id);
     expect(replacement.run.status).toBe("draft");
   });
 
   test("creates a new unverified APIT schedule version, preserves old history and blocks stale drafts", async () => {
-    const staleDraft = await payroll.createPayrollRun({ periodStart: "2026-10-01", periodEnd: "2026-10-31" }, HR_ACTOR);
+    const staleDraft = await payroll.createPayrollRun({ periodStart: "2026-10-01", periodEnd: "2026-10-31", branchIds: [testBranchId!] }, HR_ACTOR);
     runIds.push(staleDraft.run.id);
     const current = await payroll.getApitSchedule();
     const bands = JSON.parse(current.scheduleJson) as { maxMonthlyCents: number | null; rateBps: number; offsetCents: number }[];

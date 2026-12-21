@@ -511,6 +511,9 @@ export async function rejectPayrollRun(input: { runId: string; reason: string },
 export async function submitPayrollRun(runId: string, actor: Principal) {
   const detail = await getPayrollRun(runId, actor);
   if (detail.run.status !== "draft" && detail.run.status !== "returned") errors.conflict(`Only draft or returned payroll can be submitted; this run is ${detail.run.status}.`);
+  const currentSchedule = await ensureDefaultApitSchedule();
+  const staleSchedule = detail.lines.some((line) => parseSnapshot(line).apitScheduleVersion !== currentSchedule.version);
+  if (staleSchedule) errors.conflict("The APIT schedule changed after this payroll draft was created; create a fresh draft before submitting.");
   const blockers = blockedWarnings(detail.lines);
   if (blockers.length) errors.conflict(`Resolve these payroll exceptions before submission: ${blockers.slice(0, 12).join("; ")}`);
   await db.update(hrPayrollRun).set({ status: "submitted", submittedAt: new Date() }).where(eq(hrPayrollRun.id, runId));

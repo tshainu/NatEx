@@ -18,10 +18,12 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { ORPCError } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../../database";
-import { parcel, parcelEvent } from "../../database/schema/parcels";
+import { branch } from "../../database/schema/identity";
+import { awbBatch, awbBatchLabel, awbBatchSeries, parcel, parcelEvent } from "../../database/schema/parcels";
 import { merchant } from "../../database/schema/merchants";
 import type { Principal, Role } from "../../shared/auth";
 import { getMerchant, seedMerchant, setMerchantStatus } from "../merchants/service";
+import { assignAwbBatch, createAwbBatches } from "./awb-batches";
 import {
   createParcel,
   getParcelById,
@@ -42,13 +44,14 @@ import {
 
 setDefaultTimeout(300_000);
 
-const TEST_BRANCH = "brn_test_sm6";
-const OTHER_BRANCH = "brn_kdy_hub";
-const M_COD = "mch_sm6_test_cod";
-const M_NOCOD = "mch_sm6_test_nocod";
-const M_SUSP = "mch_sm6_test_suspended";
-const REAL_MERCHANT = "mch_ceylon_threads"; // brn_cmb_central — another branch
 const RUN = Date.now().toString(36).toUpperCase();
+const TEST_BRANCH = `brn_test_sm6_${RUN}`;
+const OTHER_BRANCH = "brn_kdy_hub";
+const M_COD = `mch_sm6_test_cod_${RUN}`;
+const M_NOCOD = `mch_sm6_test_nocod_${RUN}`;
+const M_SUSP = `mch_sm6_test_suspended_${RUN}`;
+const REAL_MERCHANT = "mch_ceylon_threads"; // brn_cmb_central — another branch
+const MERCHANT_AWB_START = `NX${Date.now().toString().slice(-10)}`;
 
 const principal = (role: Role, extra: Partial<Principal> = {}): Principal => ({
   userId: `usr_sm6_${role}`,
@@ -78,6 +81,7 @@ const ALL_ROLES = Object.keys(AS) as Role[];
 const ALL_GUARDS = { podId: "pod_sm6_fixture", tripId: "trp_sm6_fixture" };
 
 let awbCounter = 0;
+let merchantBookingAwb: string;
 const nextAwb = () => `SM6${RUN}${(awbCounter++).toString().padStart(4, "0")}`;
 
 const baseInput = (merchantId = M_COD): CreateParcelInput => ({
@@ -138,10 +142,21 @@ const LEGAL: [ParcelStatus, ParcelStatus][] = PARCEL_STATUSES.flatMap((f) =>
 const atStatus = new Map<ParcelStatus, ParcelRow>();
 
 beforeAll(async () => {
+  await db.insert(branch).values({
+    id: TEST_BRANCH,
+    code: `SM6${RUN}`,
+    name: `[§6 test] ${TEST_BRANCH}`,
+    address: "Test fixture branch",
+    type: "branch",
+    status: "active",
+  });
   await ensureMerchant(M_COD, true);
   await ensureMerchant(M_NOCOD, false);
   await ensureMerchant(M_SUSP, true);
   await setMerchantStatus(M_SUSP, "suspended", AS.admin);
+  const [bookingBatch] = await createAwbBatches(1, 1, MERCHANT_AWB_START, AS.admin);
+  await assignAwbBatch(bookingBatch!.id, "merchant", M_COD, AS.admin);
+  merchantBookingAwb = bookingBatch!.awbStart;
   for (const s of PARCEL_STATUSES) atStatus.set(s, await parcelAt(s));
 });
 
@@ -158,7 +173,17 @@ afterAll(async () => {
     await db.delete(parcelEvent).where(inArray(parcelEvent.parcelId, chunk));
     await db.delete(parcel).where(inArray(parcel.id, chunk));
   }
+  if (merchantBookingAwb) {
+    const [bookingBatch] = await db.select({ batchId: awbBatchLabel.batchId })
+      .from(awbBatchLabel).where(eq(awbBatchLabel.awb, merchantBookingAwb)).limit(1);
+    if (bookingBatch) {
+      await db.delete(awbBatchLabel).where(eq(awbBatchLabel.batchId, bookingBatch.batchId));
+      await db.delete(awbBatchSeries).where(eq(awbBatchSeries.batchId, bookingBatch.batchId));
+      await db.delete(awbBatch).where(eq(awbBatch.id, bookingBatch.batchId));
+    }
+  }
   await db.delete(merchant).where(inArray(merchant.id, [M_COD, M_NOCOD, M_SUSP]));
+  await db.delete(branch).where(eq(branch.id, TEST_BRANCH));
 });
 
 // ── Every legal transition, written for real ─────────────────────────────────
@@ -361,7 +386,7 @@ describe("scope, dedupe and concurrency", () => {
 
 describe("createParcel", () => {
   test("a merchant books for itself: Booked, with a genesis event", async () => {
-    const d = await createParcel(baseInput(M_COD), AS.merchant);
+    const d = await createParcel({ ...baseInput(M_COD), awb: merchantBookingAwb }, AS.merchant);
     expect(d.parcel.status).toBe("Booked");
     expect(d.parcel.merchantId).toBe(M_COD);
     expect(d.timeline).toHaveLength(1);
@@ -375,9 +400,15 @@ describe("createParcel", () => {
     expect(r.data.merchantId).toBe(REAL_MERCHANT);
   });
 
-  test.each(["rider", "transport", "finance"] as Role[])("%s may not book: 403", async (role) => {
+  test.each(["rider", "finance"] as Role[])("%s may not book: 403", async (role) => {
     const r = await refusal(() => createParcel(baseInput(M_COD), AS[role]));
     expect(r.status).toBe(403);
+  });
+
+  test("transport may book at its assigned hub: Booked", async () => {
+    const d = await createParcel(baseInput(M_COD), AS.transport);
+    expect(d.parcel.status).toBe("Booked");
+    expect(d.parcel.merchantId).toBe(M_COD);
   });
 
   test("ops booking for a merchant of another branch is 403", async () => {

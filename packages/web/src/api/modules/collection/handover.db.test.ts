@@ -6,6 +6,7 @@ import { branch, user } from "../../database/schema/identity";
 import { merchant } from "../../database/schema/merchants";
 import { notifyTemplate } from "../../database/schema/notifications";
 import { outbox } from "../../database/schema/shared";
+import { hrAttendanceSession, hrEmployee, hrTimesheet } from "../../database/schema/hr";
 import {
   awbBatch,
   awbBatchLabel,
@@ -20,6 +21,8 @@ import { assignAwbBatch, createAwbBatches } from "../parcels/awb-batches";
 import { createAwbSeries } from "../parcels/awb-series";
 import { addBookingToAutoManifest } from "./auto-assign";
 import { getTemplate } from "../notifications/service";
+import { createEmployee } from "../hr/service";
+import { clockIn } from "../hr/attendance";
 import {
   colomboToday,
   handoverManifest,
@@ -73,6 +76,7 @@ const adminActor: Principal = {
 
 const parcelIds: string[] = [];
 let manifestId: string | null = null;
+let employeeId: string | null = null;
 const batchIds: string[] = [];
 let hadPickupTemplate = false;
 
@@ -111,6 +115,22 @@ beforeAll(async () => {
     phone: RIDER_PHONE,
     status: "active",
   });
+  const employee = await createEmployee({
+    fullName: "Handover test rider",
+    identityUserId: RIDER_ID,
+    phone: RIDER_PHONE,
+    branchId: BRANCH_ID,
+    department: "Operations",
+    jobTitle: "Rider",
+    employmentType: "full_time",
+    joinedOn: colomboToday(),
+    primaryEmployment: true,
+    overtimePolicy: "none",
+    overtimeMultiplierBps: 0,
+    overtimeDivisorMinutes: 60,
+  }, adminActor);
+  employeeId = employee.id;
+  await clockIn(riderActor);
   await seedMerchant({
     id: MERCHANT_ID,
     branchId: BRANCH_ID,
@@ -159,6 +179,11 @@ afterAll(async () => {
     await db.delete(notifyTemplate).where(eq(notifyTemplate.key, "pickup.rider_parcel_assigned"));
   }
   await db.delete(merchant).where(inArray(merchant.id, [MERCHANT_ID, NO_RIDER_MERCHANT_ID]));
+  if (employeeId) {
+    await db.delete(hrAttendanceSession).where(eq(hrAttendanceSession.employeeId, employeeId));
+    await db.delete(hrTimesheet).where(eq(hrTimesheet.employeeId, employeeId));
+    await db.delete(hrEmployee).where(eq(hrEmployee.id, employeeId));
+  }
   await db.delete(user).where(eq(user.id, RIDER_ID));
   await db.delete(branch).where(eq(branch.id, BRANCH_ID));
 });

@@ -2001,9 +2001,20 @@ export async function rollbackBagReceipt(
           eq(bag.tripId, tripRow!.id),
         ),
       );
+    // libSQL returns a result object, while the MySQL Drizzle driver returns
+    // [ResultHeader, fields]. The tuple length is always two and is not the
+    // number of rows changed; inspect the result header in the MySQL case.
     const affected = Array.isArray(updateResult)
-      ? updateResult.length
-      : Number(updateResult?.affectedRows ?? 0);
+      ? Number(
+          (updateResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+            ?? (updateResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+            ?? 0,
+        )
+      : Number(
+          (updateResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+            ?? (updateResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+            ?? 0,
+        );
     if (affected === 0) errors.conflict("Bag changed state concurrently; no rollback was applied.");
     const updatedBag = (await tx.select().from(bag).where(eq(bag.id, row!.id)).limit(1))[0]!;
 

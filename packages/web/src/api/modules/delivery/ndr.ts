@@ -611,9 +611,18 @@ export async function instructNdr(
           rescheduleSmsState: smsState,
         })
         .where(eq(ndr.id, row!.id));
-      const schedule = Array.isArray(scheduleResult)
-        ? scheduleResult[0]
-        : Number(scheduleResult?.affectedRows ?? 0) > 0
+      const scheduleAffected = Array.isArray(scheduleResult)
+        ? Number(
+            (scheduleResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+              ?? (scheduleResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+              ?? 0,
+          )
+        : Number(
+            (scheduleResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+              ?? (scheduleResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+              ?? 0,
+          );
+      const schedule = scheduleAffected > 0
           ? (await tx.select().from(ndr).where(eq(ndr.id, row!.id)).limit(1))[0]
           : undefined;
       if (!schedule) throw new Error(`NDR ${row!.id} disappeared while scheduling its reattempt.`);
@@ -656,12 +665,18 @@ export async function claimRescheduleSms(ndrId: string, scheduleKey: string): Pr
         eq(ndr.rescheduleSmsState, "queued"),
       ),
     );
-  const claimed = Array.isArray(claimResult)
-    ? claimResult
-    : Number(claimResult?.affectedRows ?? 0) > 0
-      ? [{ id: ndrId }]
-      : [];
-  return claimed.length > 0;
+  const affected = Array.isArray(claimResult)
+    ? Number(
+        (claimResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+          ?? (claimResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+          ?? 0,
+      )
+    : Number(
+        (claimResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+          ?? (claimResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+          ?? 0,
+      );
+  return affected > 0;
 }
 
 export async function finishRescheduleSms(

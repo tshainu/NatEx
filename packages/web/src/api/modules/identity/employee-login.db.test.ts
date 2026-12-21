@@ -48,9 +48,10 @@ const actor = {
   branchId: "test-branch",
 };
 const run = Date.now().toString(36);
-let branchId = "";
-let employeeId = "";
-let createdUserId = "";
+	let branchId = "";
+	let employeeId = "";
+	let createdUserId = "";
+	let linkedUserId = "";
 
 beforeAll(async () => {
   const createdBranch = await createBranch({
@@ -58,9 +59,23 @@ beforeAll(async () => {
     name: "Employee login test branch",
     address: "Test address, Colombo",
     type: "branch",
-  });
-  branchId = createdBranch!.id;
-  employeeId = `emp_login_${run}`;
+	  });
+	  branchId = createdBranch!.id;
+	  employeeId = `emp_login_${run}`;
+	  linkedUserId = `usr_existing_link_${run}`;
+	  await db.insert(user).values({
+	    id: linkedUserId,
+	    branchId,
+	    role: "rider",
+	    roles: JSON.stringify(["rider"]),
+	    username: `linked_${run}`,
+	    passwordHash: null,
+	    name: "Already Linked User",
+	    phone: `076${Date.now().toString().slice(-7)}`,
+	    status: "active",
+	    merchantId: null,
+	    createdAt: new Date(),
+	  });
   await db.insert(hrEmployee).values({
     id: employeeId,
     employeeCode: `NTEST${run}`,
@@ -86,7 +101,7 @@ beforeAll(async () => {
     id: `emp_linked_${run}`,
     employeeCode: `NLINK${run}`,
     fullName: "Already Linked Employee",
-    identityUserId: "usr_existing_link",
+	    identityUserId: linkedUserId,
     phone: `078${Date.now().toString().slice(-7)}`,
     branchId,
     department: "Operations",
@@ -126,9 +141,10 @@ beforeAll(async () => {
   });
 });
 
-afterAll(async () => {
-  await db.delete(hrEmployee).where(eq(hrEmployee.branchId, branchId));
-  if (createdUserId) await db.delete(user).where(eq(user.id, createdUserId));
+	afterAll(async () => {
+	  await db.delete(hrEmployee).where(eq(hrEmployee.branchId, branchId));
+	  if (createdUserId) await db.delete(user).where(eq(user.id, createdUserId));
+	  if (linkedUserId) await db.delete(user).where(eq(user.id, linkedUserId));
   await db.delete(branch).where(eq(branch.id, branchId));
   setup.close();
   rmSync(path, { force: true });

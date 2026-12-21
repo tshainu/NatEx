@@ -18,6 +18,8 @@ const ddl = [
     id TEXT PRIMARY KEY, awb TEXT NOT NULL UNIQUE, merchant_id TEXT, branch_id TEXT NOT NULL, origin_branch_id TEXT,
     status TEXT NOT NULL, weight_grams INTEGER NOT NULL, length_cm INTEGER, width_cm INTEGER, height_cm INTEGER,
     description TEXT, declared_value_cents INTEGER DEFAULT 0, cod_amount_cents INTEGER NOT NULL DEFAULT 0,
+    additional_amount_cents INTEGER NOT NULL DEFAULT 0, additional_amount_reason TEXT,
+    cod_includes_delivery_charge INTEGER NOT NULL DEFAULT 0, delivery_charge_included_cents INTEGER,
     cod_locked_at INTEGER, origin_address TEXT NOT NULL, origin_lat_e6 INTEGER, origin_lng_e6 INTEGER,
     consignee_name TEXT NOT NULL, consignee_phone TEXT NOT NULL, dest_address TEXT NOT NULL,
     dest_lat_e6 INTEGER, dest_lng_e6 INTEGER, dest_zone_id TEXT,
@@ -75,8 +77,13 @@ const ids = {
   suppressedNdr: `ndr_suppress_${RUN}`,
   suppressedParcel: `parcel_suppress_${RUN}`,
 };
+const ADDRESS_CODE = `ADDRESS_INCOMPLETE_${RUN}`;
+const UNREACHABLE_CODE = `CONSIGNEE_UNREACHABLE_${RUN}`;
+const RETRY_AWB = `NX${RUN}01`;
+const ADDRESS_AWB = `NX${RUN}02`;
+const SUPPRESSED_AWB = `NX${RUN}03`;
 
-async function addFixture(id: string, parcelId: string, awb: string, reasonCode = "ADDRESS_INCOMPLETE", reasonLabel = "Address incomplete or unreadable") {
+async function addFixture(id: string, parcelId: string, awb: string, reasonCode = ADDRESS_CODE, reasonLabel = "Address incomplete or unreadable") {
   const now = new Date();
   await db.insert(parcel).values({
     id: parcelId,
@@ -109,7 +116,7 @@ async function addFixture(id: string, parcelId: string, awb: string, reasonCode 
 
 beforeAll(async () => {
   await db.insert(reasonCode).values({
-    code: "ADDRESS_INCOMPLETE",
+    code: ADDRESS_CODE,
     label: "Address incomplete or unreadable",
     category: "address",
     countsAsAttempt: true,
@@ -120,7 +127,7 @@ beforeAll(async () => {
     active: true,
   });
   await db.insert(reasonCode).values({
-    code: "CONSIGNEE_UNREACHABLE",
+    code: UNREACHABLE_CODE,
     label: "Phone not answered or switched off",
     category: "consignee",
     countsAsAttempt: true,
@@ -130,9 +137,9 @@ beforeAll(async () => {
     sortOrder: 10,
     active: true,
   });
-  await addFixture(ids.reattemptNdr, ids.reattemptParcel, "NX2611057001", "CONSIGNEE_UNREACHABLE", "Phone not answered or switched off");
-  await addFixture(ids.addressNdr, ids.addressParcel, "NX2611057002");
-  await addFixture(ids.suppressedNdr, ids.suppressedParcel, "NX2611057003");
+  await addFixture(ids.reattemptNdr, ids.reattemptParcel, RETRY_AWB, UNREACHABLE_CODE, "Phone not answered or switched off");
+  await addFixture(ids.addressNdr, ids.addressParcel, ADDRESS_AWB);
+  await addFixture(ids.suppressedNdr, ids.suppressedParcel, SUPPRESSED_AWB);
 });
 
 afterAll(async () => {
@@ -164,7 +171,7 @@ describe("NDR receiver reschedule SMS", () => {
       purpose: "reschedule",
       ndrId: ids.addressNdr,
       toPhone: "+94770000099",
-      trackingNumber: "NX2611057002",
+      trackingNumber: ADDRESS_AWB,
       newDate: "2026-11-12",
       reason: "Address incomplete or unreadable",
     });
@@ -199,7 +206,7 @@ describe("NDR receiver reschedule SMS", () => {
     }
     expect(sent).toEqual([{
       to: "+94770000099",
-      body: "Tracking NX2611057002. Delivery rescheduled to 2026-11-12. Reason: Address incomplete or unreadable.",
+      body: `Tracking ${ADDRESS_AWB.toUpperCase()}. Delivery rescheduled to 2026-11-12. Reason: Address incomplete or unreadable.`,
       purpose: "reschedule",
     }]);
     const completedNdr = await ndrService.getNdr(ids.addressNdr);
@@ -222,7 +229,7 @@ describe("NDR receiver reschedule SMS", () => {
       purpose: "reschedule",
       ndrId: ids.reattemptNdr,
       toPhone: "+94770000001",
-      trackingNumber: "NX2611057001",
+      trackingNumber: RETRY_AWB,
       newDate: "2026-11-13",
       reason: "Phone not answered or switched off",
     });
@@ -263,7 +270,7 @@ describe("NDR receiver reschedule SMS", () => {
   });
   test("a canceled schedule cannot produce a late receiver SMS", async () => {
     const id = `ndr_cancel_${RUN}`;
-    await addFixture(id, `parcel_cancel_${RUN}`, "NX2611057004");
+    await addFixture(id, `parcel_cancel_${RUN}`, `NX${RUN}04`);
     await ndrService.instructNdr({ ndrId: id, instruction: "address_change", newPhone: "+94770000077", reattemptDate: "2026-11-15" }, actor);
     const queued = (await db.select().from(outbox)).find(row => JSON.parse(row.payloadJson).ndrId === id)!;
     await ndrService.closeNdr({ ndrId: id, closeReason: "Schedule canceled before notification" }, actor);

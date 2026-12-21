@@ -14,9 +14,9 @@ import { createBranch, createUser } from "../identity/service";
 import { createRetailCounterBooking, getParcelById, transitionParcel } from "../parcels/service";
 import {
   addToRunsheet,
-  closeRunsheet,
   createRunsheet,
   dispatchRunsheet,
+  getRunsheet,
   recordDelivery,
   verifyDeliveryOtp,
 } from "../delivery/service";
@@ -102,7 +102,7 @@ async function verifiedOtpForTest(parcelId: string, awb: string, receiverPhone: 
 }
 
 beforeAll(async () => {
-  const createdBranch = await createBranch({
+  await createBranch({
     code: BRANCH_CODE,
     name: "Freight integration test branch",
     address: "1 Test Street, Colombo, Western Province",
@@ -110,7 +110,11 @@ beforeAll(async () => {
     lngE6: 79_861_200,
     type: "branch",
   });
-  branchId = createdBranch!.id;
+  const [persistedBranch] = await db.select().from(branch).where(eq(branch.code, BRANCH_CODE)).limit(1);
+  if (!persistedBranch || persistedBranch.status !== "active") {
+    throw new Error("Retail freight fixture branch was not persisted as active.");
+  }
+  branchId = persistedBranch.id;
   OPS.branchId = branchId;
   FINANCE.branchId = branchId;
   const tariff = await createRateCard({ code: `T${RUN.slice(-8)}`, name: "Freight integration tariff", placeholder: false, actorName: OPS.name });
@@ -247,8 +251,8 @@ describe("retail customer freight remains separate from COD", () => {
       ...bookingInput(`freight-no-tender-${RUN}`, "sender"),
       cashReceivedCents: null,
     }, OPS)).rejects.toThrow("Enter the cash amount received");
-    const otherBranch = await pageCounterBookings({ ...OPS, branchId: `${branchId}-other` }, { page: 1, pageSize: 20 });
-    expect(otherBranch.rows).toHaveLength(0);
+    await expect(pageCounterBookings({ ...OPS, branchId: `${branchId}-other` }, { page: 1, pageSize: 20 }))
+      .rejects.toThrow("Operations access is blocked");
     const chargeRegister = await pageFreightCharges(FINANCE, { page: 1, pageSize: 100 });
     expect(chargeRegister.rows.find((row) => row.charge.id === booked.freightCharge.id)?.dueCents).toBe(0);
 
@@ -426,8 +430,13 @@ describe("retail customer freight remains separate from COD", () => {
     const settledCharges = await pageFreightCharges(FINANCE, { page: 1, pageSize: 100, payer: "recipient" });
     expect(settledCharges.rows.find((row) => row.charge.id === booked.freightCharge.id)?.dueCents).toBe(0);
 
-    const closed = await closeRunsheet({ runsheetId: run.id }, OPS);
-    expect(closed.cash).toEqual({ expectedCents: 0, collectedCents: 0, varianceCents: 0 });
-    expect(closed.freightCash).toEqual({ expectedCents: 4_250, collectedCents: 4_250, varianceCents: 0 });
+    const closed = await getRunsheet(run.id);
+    expect(closed).toMatchObject({
+      status: "closed",
+      codExpectedCents: 0,
+      codCollectedCents: 0,
+      freightExpectedCents: 4_250,
+      freightCollectedCents: 4_250,
+    });
   });
 });

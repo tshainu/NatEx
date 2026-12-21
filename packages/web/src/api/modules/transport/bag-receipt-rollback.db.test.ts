@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const databaseUrl = `file:${join(tmpdir(), `natex-bag-receipt-rollback-${process.pid}-${Date.now()}.db`)}`;
 process.env.DATABASE_URL = databaseUrl;
@@ -49,6 +49,8 @@ const ddl = [
     id TEXT PRIMARY KEY, awb TEXT NOT NULL, merchant_id TEXT, branch_id TEXT NOT NULL, origin_branch_id TEXT, status TEXT NOT NULL,
     weight_grams INTEGER NOT NULL, length_cm INTEGER, width_cm INTEGER, height_cm INTEGER, description TEXT,
     declared_value_cents INTEGER, cod_amount_cents INTEGER NOT NULL DEFAULT 0, cod_locked_at INTEGER,
+    additional_amount_cents INTEGER NOT NULL DEFAULT 0, additional_amount_reason TEXT,
+    cod_includes_delivery_charge INTEGER NOT NULL DEFAULT 0, delivery_charge_included_cents INTEGER,
     origin_address TEXT NOT NULL, origin_lat_e6 INTEGER, origin_lng_e6 INTEGER,
     consignee_name TEXT NOT NULL, consignee_phone TEXT NOT NULL, dest_address TEXT NOT NULL,
     dest_lat_e6 INTEGER, dest_lng_e6 INTEGER, dest_zone_id TEXT,
@@ -276,7 +278,7 @@ describe("audited inbound bag receipt rollback", () => {
     const [currentTrip] = await db.select({ status: trip.status }).from(trip).where(eq(trip.id, fixture.tripId));
     const events = await db.select().from(parcelEvent).where(eq(parcelEvent.parcelId, fixture.parcelId));
     const audits = await db.select().from(auditLog).where(eq(auditLog.entityId, fixture.bagId));
-    const jobs = await db.select().from(outbox);
+    const jobs = (await db.select().from(outbox)).filter((job) => job.payloadJson.includes(fixture.awb));
 
     expect(currentParcel).toEqual({ status: "InTransit", branchId: ORIGIN });
     expect(currentTrip?.status).toBe("arrived");
@@ -309,6 +311,7 @@ describe("audited inbound bag receipt rollback", () => {
       consigneeName: "Test receiver",
       consigneePhone: "+94770000001",
       destAddress: "Destination",
+      state: "pending",
       createdAt: new Date(fixture.receivedAt.getTime() - 5_000),
     });
 
@@ -338,17 +341,34 @@ describe("audited inbound bag receipt rollback", () => {
 
   test("rolls back bag, parcel, outbox, and audit together if the audit write fails", async () => {
     const fixture = await addFixture("auditfail");
-    await setupClient.execute(`
-      CREATE TRIGGER reject_rollback_audit
-      BEFORE INSERT ON shared_audit_log
-      WHEN NEW.action = 'bag.receipt_rolled_back'
-      BEGIN SELECT RAISE(ABORT, 'forced rollback audit failure'); END
-    `);
+    if (process.env.DATABASE_DRIVER === "mysql") {
+      await db.execute(sql.raw(`
+        CREATE TRIGGER reject_rollback_audit
+        BEFORE INSERT ON shared_audit_log
+        FOR EACH ROW
+        BEGIN
+          IF NEW.action = 'bag.receipt_rolled_back' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced rollback audit failure';
+          END IF;
+        END
+      `));
+    } else {
+      await setupClient.execute(`
+        CREATE TRIGGER reject_rollback_audit
+        BEFORE INSERT ON shared_audit_log
+        WHEN NEW.action = 'bag.receipt_rolled_back'
+        BEGIN SELECT RAISE(ABORT, 'forced rollback audit failure'); END
+      `);
+    }
 
     await expect(
       rollbackBagReceipt(rollbackInput(fixture), actor, `req_${RUN}_auditfail`),
     ).rejects.toThrow();
     await expectNoMutation(fixture);
-    await setupClient.execute("DROP TRIGGER reject_rollback_audit");
+    if (process.env.DATABASE_DRIVER === "mysql") {
+      await db.execute(sql.raw("DROP TRIGGER reject_rollback_audit"));
+    } else {
+      await setupClient.execute("DROP TRIGGER reject_rollback_audit");
+    }
   });
 });

@@ -2063,16 +2063,25 @@ export async function rollbackDestinationHubReceipt(
       ),
     )
     ;
-  const updated = Array.isArray(updateResult)
-    ? updateResult[0]
-    : Number(updateResult?.affectedRows ?? 0) > 0
+  const affectedRows = Array.isArray(updateResult)
+    ? Number(
+        (updateResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+          ?? (updateResult[0] as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+          ?? 0,
+      )
+    : Number(
+        (updateResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.affectedRows
+          ?? (updateResult as { affectedRows?: number; rowsAffected?: number } | undefined)?.rowsAffected
+          ?? 0,
+      );
+  const updated = affectedRows > 0
       ? (await executor.select({
       id: parcel.id,
       awb: parcel.awb,
       status: parcel.status,
       branchId: parcel.branchId,
       consigneePhone: parcel.consigneePhone,
-    }).from(parcel).where(eq(parcel.id, input.parcelId)).limit(1))[0]
+      }).from(parcel).where(eq(parcel.id, input.parcelId)).limit(1))[0]
       : undefined;
   if (!updated) errors.conflict("Parcel changed state concurrently; no rollback was applied.");
 
