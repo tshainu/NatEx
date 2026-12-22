@@ -34,7 +34,7 @@ import {
   type ParcelRow,
 } from "../parcels/service";
 import { MAX_DELIVERY_ATTEMPTS, shouldAutoRto } from "../parcels/state-machine";
-import { getBranch, getUserById } from "../identity/service";
+import { authorizedOperationalBranchIds, getBranch, getUserById } from "../identity/service";
 import { isClockedIn } from "../hr/attendance";
 import { districtFromAddress } from "../../shared/address";
 import { getMerchant } from "../merchants/service";
@@ -175,7 +175,7 @@ export interface ListRunsheetsInput {
   limit?: number;
 }
 
-function runsheetFilters(
+async function runsheetFilters(
   scope: Principal,
   input: ListRunsheetsInput & { search?: string },
 ): SQL[] {
@@ -194,10 +194,10 @@ function runsheetFilters(
     }
     filters.push(eq(runsheet.riderId, scope.userId));
   } else if (!isGlobalScope(scope.role)) {
-    const branchId = scope.branchId;
+    const branchIds = await authorizedOperationalBranchIds(scope);
     filters.push(
-      typeof branchId === "string" && branchId.trim().length > 0
-        ? eq(runsheet.branchId, branchId)
+      branchIds.length > 0
+        ? inArray(runsheet.branchId, branchIds)
         : sql`0 = 1`,
     );
   }
@@ -211,7 +211,7 @@ function runsheetFilters(
 
 export async function listRunsheets(scope: Principal, input: ListRunsheetsInput = {}) {
   await reconcileCompletedRunsheets();
-  const filters = runsheetFilters(scope, input);
+  const filters = await runsheetFilters(scope, input);
   return db
     .select()
     .from(runsheet)
@@ -229,7 +229,7 @@ export async function pageRunsheets(
   input: Omit<ListRunsheetsInput, "limit"> & { search?: string; page: number; pageSize: number },
 ) {
   await reconcileCompletedRunsheets();
-  const filters = runsheetFilters(scope, input);
+  const filters = await runsheetFilters(scope, input);
   const where = filters.length > 0 ? and(...filters) : undefined;
   const pageSize = Math.min(Math.max(input.pageSize, 1), 100);
   const page = Math.max(input.page, 1);

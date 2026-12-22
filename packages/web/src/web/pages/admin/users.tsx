@@ -35,6 +35,7 @@ interface UserRow {
   deviceId: string | null;
   branchId: string;
   branchName: string | null;
+  additionalHubIds?: string[];
   merchantId: string | null;
   createdAt: string | Date;
 }
@@ -134,7 +135,10 @@ export default function AdminUsers() {
       header: "Branch",
       width: "w-[170px]",
       cell: (r) => (
-        <span className="text-muted-foreground">{r.branchName ?? r.branchId}</span>
+        <span className="text-muted-foreground">
+          {r.branchName ?? r.branchId}
+          {r.additionalHubIds?.length ? ` + ${r.additionalHubIds.length} hub${r.additionalHubIds.length === 1 ? "" : "s"}` : ""}
+        </span>
       ),
     },
     {

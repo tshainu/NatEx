@@ -15,6 +15,7 @@ import {
   normaliseUsername,
   requireActiveBranch,
   revokeAllSessions,
+  replaceAdditionalHubs,
   rolesOf,
   validateBranchParent,
   type IdentityUser,
@@ -138,6 +139,7 @@ export interface UserPatch {
   /** Full replacement of the role set. Takes precedence over `role`. */
   roles?: Role[];
   branchId?: string;
+  additionalHubIds?: string[];
   merchantId?: string | null;
   /** Username/password sign-in credentials. Empty string clears them. */
   username?: string | null;
@@ -213,11 +215,15 @@ export async function updateUser(
   const wantMerchant = nextRoles.includes("merchant") ? merchantId : null;
   if (wantMerchant !== before!.merchantId) next.merchantId = wantMerchant;
 
-  if (Object.keys(next).length === 0) return { before: before!, after: before!, sessionsRevoked: false };
+  const assignmentsChanged = patch.additionalHubIds !== undefined
+    ? await replaceAdditionalHubs(userId, patch.additionalHubIds)
+    : false;
 
-  await db.update(user).set(next).where(eq(user.id, userId));
+  if (Object.keys(next).length === 0 && !assignmentsChanged) return { before: before!, after: before!, sessionsRevoked: false };
+
+  if (Object.keys(next).length > 0) await db.update(user).set(next).where(eq(user.id, userId));
   const row = (await db.select().from(user).where(eq(user.id, userId)).limit(1))[0]!;
-  const sessionsRevoked =
+  const sessionsRevoked = assignmentsChanged ||
     "role" in next || "branchId" in next || "merchantId" in next || "phone" in next || "passwordHash" in next;
   if (sessionsRevoked) await revokeAllSessions(userId);
   const { passwordHash: _passwordHash, ...safeRow } = row!;

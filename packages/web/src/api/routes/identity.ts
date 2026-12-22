@@ -265,15 +265,15 @@ export const listOfficialStaffOptions = deskProc.handler(() =>
 export const listRiders = staffProc.handler(({ context }) =>
   isGlobalScope(context.principal.role)
     ? identityService.listAllRiders()
-    : identityService.listRiders(context.principal.branchId),
+    : identityService.listRidersForPrincipal(context.principal),
 );
 
 /** Active riders available to assign to a merchant; ops cannot cross branches. */
 export const pickupRiderOptions = opsProc
   .input(z.object({ branchId: z.string().min(1) }))
-  .handler(({ input, context }) => {
-    if (!isGlobalScope(context.principal.role) && input.branchId !== context.principal.branchId) {
-      errors.forbidden("You may only assign a rider from your own branch.");
+  .handler(async ({ input, context }) => {
+    if (!isGlobalScope(context.principal.role) && !(await identityService.isAuthorizedOperationalBranch(context.principal, input.branchId))) {
+      errors.forbidden("You may only assign a rider from an assigned hub or branch.");
     }
     return identityService.listRiders(input.branchId);
   });
@@ -286,6 +286,7 @@ export const createUser = adminProc
       /** One or more roles. The first is the primary role (branch scope, home portal). */
       roles: z.array(z.enum(ROLES as unknown as [string, ...string[]])).min(1),
       branchId: z.string().min(1),
+      additionalHubIds: z.array(z.string().min(1)).max(50).optional(),
       /** Optional username/password sign-in credentials (rider app). */
       username: z.string().min(2).max(60).nullish(),
       password: z.string().min(6).max(200).nullish(),
@@ -315,6 +316,7 @@ export const createUser = adminProc
           role: input.roles[0] as (typeof ROLES)[number],
           roles: input.roles as (typeof ROLES)[number][],
           branchId: input.branchId,
+          additionalHubIds: input.additionalHubIds,
           username: input.username ?? null,
           password: input.password ?? null,
         }),

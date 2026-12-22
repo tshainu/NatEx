@@ -86,6 +86,18 @@ export const user = sqliteTable(
   (t) => [index("identity_user_branch_idx").on(t.branchId)],
 );
 
+/** Additional hub assignments; user.branch_id remains the primary location. */
+export const userHub = sqliteTable("identity_user_hub", {
+  userId: text("user_id").notNull().references(() => user.id),
+  hubId: text("hub_id").notNull().references(() => branch.id),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.hubId] }),
+  index("identity_user_hub_hub_idx").on(t.hubId),
+]);
+
 /** Phone OTP challenges. Hashed, single-use, short TTL. */
 export const otpChallenge = sqliteTable(
   "identity_otp_challenge",

@@ -31,6 +31,7 @@ export interface ManagedUser {
   status: string;
   branchId: string;
   branchName: string | null;
+  additionalHubIds?: string[];
   merchantId?: string | null;
 }
 
@@ -46,7 +47,7 @@ export function UserDrawer({
   user: ManagedUser | null;
   selfId: string;
   mfa: { enrolled: boolean; seeded: boolean } | undefined;
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; type?: string }[];
   onOpenChange: (open: boolean) => void;
 }) {
   const [editing, setEditing] = React.useState(false);
@@ -208,7 +209,7 @@ function EditUserDialog({
   onOpenChange: (open: boolean) => void;
   user: ManagedUser;
   isSelf: boolean;
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; type?: string }[];
   onSaved: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -217,6 +218,7 @@ function EditUserDialog({
   const [phone, setPhone] = React.useState(user.phone);
   const [roles, setRoles] = React.useState<Role[]>(initialRoles);
   const [branchId, setBranchId] = React.useState(user.branchId);
+  const [additionalHubIds, setAdditionalHubIds] = React.useState<string[]>(user.additionalHubIds ?? []);
   const [merchantId, setMerchantId] = React.useState(user.merchantId ?? "");
   const [username, setUsername] = React.useState(user.username ?? "");
   const [password, setPassword] = React.useState("");
@@ -232,7 +234,7 @@ function EditUserDialog({
     ...orpc.identity.updateUser.mutationOptions(),
     onSuccess: () => {
       void queryClient.invalidateQueries();
-      const revokes = JSON.stringify(roles) !== JSON.stringify(initialRoles) || branchId !== user.branchId || phone.trim() !== user.phone || (merchantId || null) !== (user.merchantId ?? null) || password.length > 0;
+      const revokes = JSON.stringify(roles) !== JSON.stringify(initialRoles) || branchId !== user.branchId || JSON.stringify([...additionalHubIds].sort()) !== JSON.stringify([...(user.additionalHubIds ?? [])].sort()) || phone.trim() !== user.phone || (merchantId || null) !== (user.merchantId ?? null) || password.length > 0;
       onSaved(revokes ? "Saved. The user's sessions were revoked — they sign in again." : "Saved.");
     },
     onError: (error) => setProblem(apiMessage(error, "This change could not be saved.")),
@@ -243,12 +245,13 @@ function EditUserDialog({
   if (phone.trim() !== user.phone) patch.phone = phone.trim();
   if (JSON.stringify(roles) !== JSON.stringify(initialRoles)) patch.roles = roles;
   if (branchId !== user.branchId) patch.branchId = branchId;
+  if (JSON.stringify([...additionalHubIds].sort()) !== JSON.stringify([...(user.additionalHubIds ?? [])].sort())) patch.additionalHubIds = additionalHubIds;
   if (roles.includes("merchant") && merchantId && merchantId !== (user.merchantId ?? "")) patch.merchantId = merchantId;
   if (!roles.includes("merchant") && user.merchantId) patch.merchantId = null;
   if (username.trim() !== (user.username ?? "")) patch.username = username.trim();
   if (password) patch.password = password;
   const changed = Object.keys(patch).length > 1;
-  const sensitive = patch.roles !== undefined || patch.branchId !== undefined || patch.phone !== undefined || patch.merchantId !== undefined || patch.password !== undefined;
+  const sensitive = patch.roles !== undefined || patch.branchId !== undefined || patch.additionalHubIds !== undefined || patch.phone !== undefined || patch.merchantId !== undefined || patch.password !== undefined;
 
   return (
     <Dialog
@@ -291,6 +294,18 @@ function EditUserDialog({
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Additional hubs" hint="Each selected hub grants access to the hub and its direct child branches. Hold Ctrl/Cmd to select multiple.">
+          <Select
+            multiple
+            value={additionalHubIds}
+            onChange={(e) => setAdditionalHubIds(Array.from(e.target.selectedOptions, (option) => option.value))}
+            className="h-28 py-1"
+          >
+            {branches.filter((b) => b.type === "hub" && b.id !== branchId).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </Select>
         </Field>

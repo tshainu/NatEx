@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { db } from "../../database";
-import { branch, region, regionBranch, user, otpChallenge, refreshToken } from "../../database/schema/identity";
+import { branch, region, regionBranch, user, userHub, otpChallenge, refreshToken } from "../../database/schema/identity";
 import {
   REFRESH_TTL_SECONDS,
   decodeRefreshSessionState,
@@ -739,14 +739,14 @@ export async function regionalManagerBranchScope(userId: string): Promise<string
 export async function reportBranchScope(principal: Principal): Promise<string[] | null> {
   if (principal.roles.some(isGlobalScope)) return null;
   if (principal.roles.includes("regional_manager")) return regionalManagerBranchScope(principal.userId);
-  return operationsBranchScope(principal.branchId);
+  return authorizedOperationalBranchIds(principal);
 }
 
 /** Operational row scope for Hub Managers and Regional Managers. */
 export async function operationalBranchScope(principal: Principal): Promise<string[] | null> {
   if (principal.roles.some(isGlobalScope)) return null;
   if (principal.roles.includes("regional_manager")) return regionalManagerBranchScope(principal.userId);
-  return operationsBranchScope(principal.branchId);
+  return authorizedOperationalBranchIds(principal);
 }
 
 export function isOperationsPrincipal(principal: Principal): boolean {
@@ -768,6 +768,44 @@ export async function operationsBranchScope(branchId: string): Promise<string[]>
     .from(branch)
     .where(eq(branch.parentHubId, assigned!.id));
   return [assigned!.id, ...children.map((child) => child.id)];
+}
+
+/** Resolve primary location plus every assigned hub and its direct children. */
+export async function authorizedOperationalBranchIds(principal: Pick<Principal, "userId" | "branchId">): Promise<string[]> {
+  const primary = await getBranch(principal.branchId);
+  if (!primary) return [];
+  const assignments = await db.select({ hubId: userHub.hubId }).from(userHub).where(eq(userHub.userId, principal.userId));
+  const ids = new Set<string>([primary.id]);
+  for (const assignment of assignments) {
+    const assignedHub = await getBranch(assignment.hubId);
+    if (!assignedHub || assignedHub.type !== "hub") continue;
+    ids.add(assignedHub.id);
+    const children = await db.select({ id: branch.id }).from(branch).where(eq(branch.parentHubId, assignedHub.id));
+    for (const child of children) ids.add(child.id);
+  }
+  return [...ids];
+}
+
+export async function isAuthorizedOperationalBranch(principal: Pick<Principal, "userId" | "branchId">, branchId: string): Promise<boolean> {
+  return (await authorizedOperationalBranchIds(principal)).includes(branchId);
+}
+
+export async function listAdditionalHubIds(userId: string): Promise<string[]> {
+  const rows = await db.select({ hubId: userHub.hubId }).from(userHub).where(eq(userHub.userId, userId));
+  return rows.map((row) => row.hubId);
+}
+
+export async function replaceAdditionalHubs(userId: string, hubIds: string[]): Promise<boolean> {
+  const unique = [...new Set(hubIds)].filter(Boolean);
+  if (unique.length) {
+    const valid = await db.select({ id: branch.id }).from(branch).where(and(inArray(branch.id, unique), eq(branch.type, "hub"), eq(branch.status, "active")));
+    if (valid.length !== unique.length) errors.badRequest("Additional locations must be active hubs.");
+  }
+  const before = await listAdditionalHubIds(userId);
+  if (JSON.stringify([...before].sort()) === JSON.stringify([...unique].sort())) return false;
+  await db.delete(userHub).where(eq(userHub.userId, userId));
+  if (unique.length) await db.insert(userHub).values(unique.map((hubId) => ({ userId, hubId })));
+  return true;
 }
 
 /** Preserve the COD service contract while sharing the Operations hierarchy rule. */
@@ -837,9 +875,13 @@ export async function listUsers(scope: Principal) {
     .leftJoin(branch, eq(branch.id, user.branchId))
     .orderBy(user.name);
 
-  const shaped = rows.map((r) => ({ ...r, roles: rolesOf(r) }));
+  const assignmentRows = await db.select({ userId: userHub.userId, hubId: userHub.hubId }).from(userHub);
+  const assignmentsByUser = new Map<string, string[]>();
+  for (const row of assignmentRows) assignmentsByUser.set(row.userId, [...(assignmentsByUser.get(row.userId) ?? []), row.hubId]);
+  const shaped = rows.map((r) => ({ ...r, roles: rolesOf(r), additionalHubIds: assignmentsByUser.get(r.id) ?? [] }));
   if (scope.roles.some(isGlobalScope)) return shaped;
-  return shaped.filter((r) => r.branchId === scope.branchId);
+  const allowed = new Set(await authorizedOperationalBranchIds(scope));
+  return shaped.filter((r) => allowed.has(r.branchId));
 }
 
 /** Official/internal staff register; merchant accounts are listed separately. */
@@ -858,6 +900,16 @@ export async function listRiders(branchId: string) {
         or(eq(user.role, "rider"), like(user.roles, '%"rider"%')),
       ),
     )
+    .orderBy(user.name);
+}
+
+export async function listRidersForPrincipal(principal: Principal) {
+  const ids = await authorizedOperationalBranchIds(principal);
+  if (ids.length === 0) return [];
+  return db
+    .select({ id: user.id, name: user.name, phone: user.phone, deviceId: user.deviceId, pushToken: user.pushToken })
+    .from(user)
+    .where(and(inArray(user.branchId, ids), eq(user.status, "active"), or(eq(user.role, "rider"), like(user.roles, '%"rider"%'))))
     .orderBy(user.name);
 }
 
@@ -911,8 +963,14 @@ export async function createUser(input: {
   username?: string | null;
   password?: string | null;
   merchantId?: string | null;
+  additionalHubIds?: string[];
 }, executor: DbTransaction | typeof db = db): Promise<IdentityUser> {
   await requireActiveBranch(input.branchId);
+  const additionalHubIds = [...new Set(input.additionalHubIds ?? [])].filter((id) => id !== input.branchId);
+  if (additionalHubIds.length) {
+    const validHubs = await executor.select({ id: branch.id }).from(branch).where(and(inArray(branch.id, additionalHubIds), eq(branch.type, "hub"), eq(branch.status, "active")));
+    if (validHubs.length !== additionalHubIds.length) errors.badRequest("Additional locations must be active hubs.");
+  }
   const phone = normaliseLkPhone(input.phone);
   const [existing] = await executor.select().from(user).where(eq(user.phone, phone));
   if (existing) errors.conflict("A user with that phone already exists.");
@@ -941,6 +999,7 @@ export async function createUser(input: {
       merchantId: input.merchantId ?? null,
       status: "active",
     });
+  if (additionalHubIds.length) await executor.insert(userHub).values(additionalHubIds.map((hubId) => ({ userId, hubId })));
   const row = (await executor.select().from(user).where(eq(user.id, userId)).limit(1))[0];
   return toIdentityUser(row!);
 }
