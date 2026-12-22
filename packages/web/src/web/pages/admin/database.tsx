@@ -31,7 +31,9 @@ export default function AdminDatabase() {
       { confirm: true },
       {
         onSuccess: (result) => {
-          const url = URL.createObjectURL(new Blob([result.dump], { type: result.contentType }));
+          const binary = atob(result.contentBase64);
+          const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: result.contentType }));
           const anchor = document.createElement("a");
           anchor.href = url;
           anchor.download = result.filename;

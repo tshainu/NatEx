@@ -85,6 +85,70 @@ export async function buildDatabaseDump(): Promise<string> {
   return statements.join("\n");
 }
 
+/**
+ * Build the download payload without materialising every MySQL row and every
+ * generated INSERT statement at once. The old logical builder is retained for
+ * Turso/libSQL, but MySQL production backups use mysqldump's streaming cursor
+ * and gzip so the console download remains safe on the VPS memory budget.
+ */
+export async function buildDatabaseBackupArchive(): Promise<{ contentBase64: string; contentType: string; extension: "sql" | "sql.gz"; sizeBytes: number }> {
+  if (process.env.DATABASE_DRIVER !== "mysql") {
+    const dump = await buildDatabaseDump();
+    const bytes = Buffer.from(dump, "utf8");
+    return {
+      contentBase64: bytes.toString("base64"),
+      contentType: "application/sql",
+      extension: "sql",
+      sizeBytes: bytes.byteLength,
+    };
+  }
+
+  const rawUrl = process.env.MYSQL_URL;
+  if (!rawUrl) throw new Error("MYSQL_URL is required for a MySQL backup.");
+  const url = new URL(rawUrl);
+  const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  if (!database || !url.hostname || !url.username) throw new Error("MYSQL_URL is incomplete.");
+
+  const dumpProcess = Bun.spawn([
+    "/usr/bin/mysqldump",
+    "--single-transaction",
+    "--quick",
+    "--routines",
+    "--triggers",
+    "--hex-blob",
+    "--set-gtid-purged=OFF",
+    `--host=${url.hostname}`,
+    `--port=${url.port || "3306"}`,
+    `--user=${decodeURIComponent(url.username)}`,
+    database,
+  ], {
+    env: { ...process.env, MYSQL_PWD: decodeURIComponent(url.password) },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const gzipProcess = Bun.spawn(["/bin/gzip", "-1"], {
+    stdin: dumpProcess.stdout,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [compressed, dumpError, gzipError] = await Promise.all([
+    new Response(gzipProcess.stdout).arrayBuffer(),
+    new Response(dumpProcess.stderr).text(),
+    new Response(gzipProcess.stderr).text(),
+  ]);
+  const [dumpExit, gzipExit] = await Promise.all([dumpProcess.exited, gzipProcess.exited]);
+  if (dumpExit !== 0 || gzipExit !== 0) {
+    throw new Error((dumpError || gzipError || "mysqldump failed").trim().slice(0, 500));
+  }
+  const bytes = Buffer.from(compressed);
+  return {
+    contentBase64: bytes.toString("base64"),
+    contentType: "application/gzip",
+    extension: "sql.gz",
+    sizeBytes: bytes.byteLength,
+  };
+}
+
 export async function listDatabaseBackups() {
   return db.select().from(databaseBackup).orderBy(desc(databaseBackup.createdAt)).limit(100);
 }

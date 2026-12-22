@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { nosConsoleProc, mutate } from "../middleware/pipeline";
-import { buildDatabaseDump, databaseBuildMetadata, listDatabaseBackups, recordDatabaseBackup } from "../modules/database-backup/service";
+import { buildDatabaseBackupArchive, databaseBuildMetadata, listDatabaseBackups, recordDatabaseBackup } from "../modules/database-backup/service";
 
 export const list = nosConsoleProc.handler(() => listDatabaseBackups());
 
@@ -29,17 +29,19 @@ export const download = nosConsoleProc
         },
       },
       async () => {
-        const filename = `natex-database-${new Date().toISOString().replaceAll(/[-:.TZ]/g, "").slice(0, 14)}.sql`;
+        const stamp = new Date().toISOString().replaceAll(/[-:.TZ]/g, "").slice(0, 14);
         try {
-          const dump = await buildDatabaseDump();
+          const archive = await buildDatabaseBackupArchive();
+          const filename = `natex-database-${stamp}.${archive.extension}`;
           const record = await recordDatabaseBackup({
             actor: context.principal,
             filename,
             status: "success",
-            sizeBytes: new TextEncoder().encode(dump).byteLength,
+            sizeBytes: archive.sizeBytes,
           });
-          return { backupId: record.id, filename, contentType: "application/sql", dump };
+          return { backupId: record.id, filename, contentType: archive.contentType, contentBase64: archive.contentBase64 };
         } catch (error) {
+          const filename = `natex-database-${stamp}.sql.gz`;
           await recordDatabaseBackup({
             actor: context.principal,
             filename,
