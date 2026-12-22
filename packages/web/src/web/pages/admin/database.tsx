@@ -74,7 +74,7 @@ export default function AdminDatabase() {
         <Card title="Backup safety" description="A logical SQL export is created from the configured database connection. Business data is not changed, and database credentials are never included in the export metadata.">
           <KeyValueGrid>
             <KeyValue label="Access">NOS administrators only</KeyValue>
-            <KeyValue label="Database">Configured libSQL/Turso connection</KeyValue>
+            <KeyValue label="Database">Configured Production database connection</KeyValue>
             <KeyValue label="Export">Logical SQL backup</KeyValue>
             <KeyValue label="Audit">Download and result recorded</KeyValue>
           </KeyValueGrid>
