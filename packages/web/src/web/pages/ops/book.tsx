@@ -51,7 +51,7 @@ interface Form {
 
 const EMPTY: Form = {
   merchantId: "",
-  initialStatus: "Booked",
+  initialStatus: "AtOriginHub",
   awb: "",
   weightKg: "1",
   lengthCm: "",

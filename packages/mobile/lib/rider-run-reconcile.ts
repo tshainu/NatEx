@@ -35,6 +35,8 @@ export function resolveStopView(
   if (stop.status === "Delivered" || stop.state === "delivered") {
     return { view: "delivered", entry };
   }
+  if (stop.state === "failed") return { view: "failed", entry };
+  if (stop.state === "removed") return { view: "removed", entry };
   if (entry?.state === "pending") {
     return { view: entry.kind === "delivery.deliver" ? "queued_delivered" : "queued_failed", entry };
   }
@@ -49,8 +51,6 @@ export function resolveStopView(
     if (stop.status === "OutForDelivery") return { view: "todo", entry: null };
     return { view: "failed", entry };
   }
-  if (stop.state === "failed") return { view: "failed", entry };
-  if (stop.state === "removed") return { view: "removed", entry };
   return { view: "todo", entry };
 }
 

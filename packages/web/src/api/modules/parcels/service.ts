@@ -706,7 +706,7 @@ export async function parcelStatusAging(
 
   const where = and(...filters.filter((filter) => filter !== undefined));
   const page = Math.max(1, Math.trunc(input.page));
-  const pageSize = Math.min(Math.max(1, Math.trunc(input.pageSize)), 100);
+  const pageSize = Math.min(Math.max(1, Math.trunc(input.pageSize)), 1000);
   const offset = (page - 1) * pageSize;
   const [rows, [total]] = await Promise.all([
     db

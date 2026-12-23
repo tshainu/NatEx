@@ -61,12 +61,13 @@ export default function OpsParcels() {
   const [dateFilter, setDateFilter] = React.useState<DateFilter>("");
   const [customFrom, setCustomFrom] = React.useState("");
   const [customTo, setCustomTo] = React.useState("");
+  const [pageSize, setPageSize] = React.useState<100 | 250 | 500 | 1000>(100);
   const [page, setPage] = React.useState(1);
   const [openAwb, setOpenAwb] = React.useState<string | null>(null);
 
   const debounced = useDebounced(search, 250);
   const range = dateRange(dateFilter, customFrom, customTo);
-  React.useEffect(() => setPage(1), [debounced, status, merchantId, dateFilter, customFrom, customTo]);
+  React.useEffect(() => setPage(1), [debounced, status, merchantId, dateFilter, customFrom, customTo, pageSize]);
 
   const merchants = useQuery({
     ...orpc.merchants.options.queryOptions(),
@@ -77,7 +78,7 @@ export default function OpsParcels() {
     orpc.parcels.list.queryOptions({
       input: {
         page,
-        pageSize: 25,
+        pageSize,
         search: debounced.trim() || undefined,
         status: status ? [status] : undefined,
         merchantId: merchantId || undefined,
@@ -255,6 +256,14 @@ export default function OpsParcels() {
                 </Field>
               </>
             ) : null}
+            <Field label="Rows" className="w-28">
+              <Select value={String(pageSize)} onChange={(e) => setPageSize(Number(e.target.value) as 100 | 250 | 500 | 1000)}>
+                <option value="100">100</option>
+                <option value="250">250</option>
+                <option value="500">500</option>
+                <option value="1000">1000</option>
+              </Select>
+            </Field>
             {search || status || merchantId || dateFilter ? (
               <Button
                 variant="ghost"
@@ -275,7 +284,7 @@ export default function OpsParcels() {
         }
         pagination={{
           page: list.data?.page ?? page,
-          pageSize: list.data?.pageSize ?? 25,
+          pageSize: list.data?.pageSize ?? pageSize,
           total: list.data?.total ?? 0,
           onPageChange: setPage,
         }}

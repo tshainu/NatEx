@@ -37,6 +37,14 @@ describe("rider stop reconciliation", () => {
     expect(result.view).toBe("delivered");
   });
 
+  test("a stale conflict cannot turn a failed runsheet item into Needs ops", () => {
+    const conflict = outboxEntry("conflict");
+    const result = resolveStopView({ status: "DeliveryAttempted", state: "failed" }, conflict);
+
+    expect(result.view).toBe("failed");
+    expect(result.entry).toBe(conflict);
+  });
+
   test("an unresolved conflict on an out-for-delivery parcel remains a problem", () => {
     const conflict = outboxEntry("conflict");
     const result = resolveStopView({ status: "OutForDelivery", state: "pending" }, conflict);

@@ -14,7 +14,8 @@ type AgingInput = NonNullable<Parameters<typeof client.parcels.statusAging>[0]>;
 type AgingResponse = Awaited<ReturnType<typeof client.parcels.statusAging>>;
 type AgingRow = AgingResponse["rows"][number];
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 50;
+type PageSizeOption = 50 | 100 | 250 | 1000 | "all";
 
 function ageLabel(minutes: number): string {
   const days = Math.floor(minutes / 1440);
@@ -33,18 +34,19 @@ export default function OpsParcelAging() {
   const [enteredTo, setEnteredTo] = React.useState("");
   const [minimumAge, setMinimumAge] = React.useState("");
   const [searchDraft, setSearchDraft] = React.useState("");
+  const [pageSizeOption, setPageSizeOption] = React.useState<PageSizeOption>(50);
   const search = useDebounced(searchDraft.trim(), 250);
 
   React.useEffect(() => {
     setPage(1);
-  }, [statusChoice, branchId, enteredFrom, enteredTo, minimumAge, search]);
+  }, [statusChoice, branchId, enteredFrom, enteredTo, minimumAge, search, pageSizeOption]);
 
   const selectedStatus = statusChoice === "open" || statusChoice === "all"
     ? undefined
     : statusChoice as AgingInput["status"];
   const request = {
     page,
-    pageSize: PAGE_SIZE,
+    pageSize: pageSizeOption === "all" ? 1000 : pageSizeOption,
     status: selectedStatus,
     includeTerminal: statusChoice === "all",
     branchId: branchId || undefined,
@@ -56,7 +58,20 @@ export default function OpsParcelAging() {
 
   const report = useQuery({
     queryKey: ["parcels", "statusAging", request],
-    queryFn: () => client.parcels.statusAging(request),
+    queryFn: async () => {
+      if (pageSizeOption !== "all") return client.parcels.statusAging(request);
+      const rows: AgingRow[] = [];
+      let requestedPage = 1;
+      let first: AgingResponse | null = null;
+      while (true) {
+        const response = await client.parcels.statusAging({ ...request, page: requestedPage, pageSize: 1000 });
+        first ??= response;
+        rows.push(...response.rows);
+        if (rows.length >= response.total || response.rows.length === 0) break;
+        requestedPage += 1;
+      }
+      return { ...(first ?? await client.parcels.statusAging(request)), rows, page: 1, pageSize: Math.max(rows.length, 1) };
+    },
   });
   const stateMachine = useQuery({
     queryKey: ["parcels", "stateMachine"],
@@ -212,15 +227,25 @@ export default function OpsParcelAging() {
                 onChange={(event) => setMinimumAge(event.target.value)}
               />
             </label>
-            <label htmlFor="aging-awb-search" className="grid min-w-[180px] gap-1 text-[11px] font-medium text-muted-foreground">
-              Tracking number
+            <label htmlFor="aging-awb-search" className="grid min-w-[210px] gap-1 text-[11px] font-medium text-muted-foreground">
+              Search
               <Input
                 id="aging-awb-search"
                 value={searchDraft}
                 onChange={(event) => setSearchDraft(event.target.value.toUpperCase())}
-                placeholder="Search AWB"
+                placeholder="tracking number / AWB"
                 autoComplete="off"
               />
+            </label>
+            <label className="grid min-w-[110px] gap-1 text-[11px] font-medium text-muted-foreground">
+              Rows
+              <Select value={String(pageSizeOption)} onChange={(event) => setPageSizeOption(event.target.value === "all" ? "all" : Number(event.target.value) as Exclude<PageSizeOption, "all">)}>
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="250">250</option>
+                <option value="1000">1000</option>
+                <option value="all">All</option>
+              </Select>
             </label>
           </>
         }
