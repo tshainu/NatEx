@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, like, lte, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, like, lte, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../database";
 import type { DbTransaction } from "../../database/transaction";
 import {
@@ -267,7 +267,10 @@ export async function getRunsheetDetail(
   const items = await db
     .select()
     .from(runsheetItem)
-    .where(eq(runsheetItem.runsheetId, id))
+    // Keep removed assignments in the database for audit/history, but do not
+    // expose them as active stops. The parcel may now be Delivered, so an old
+    // removed assignment would otherwise render as a second Delivered row.
+    .where(and(eq(runsheetItem.runsheetId, id), ne(runsheetItem.state, "removed")))
     .orderBy(asc(runsheetItem.seq));
 
   // Parcel status and the merchant's POD policy come from their own modules —
