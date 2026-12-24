@@ -1,15 +1,17 @@
 import * as React from "react";
 import { PackageCheck, AlertTriangle, RotateCcw, Eye } from "lucide-react";
 import { Field, Input, Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Page, Card, ErrorNote, SuccessNote, KeyValue, KeyValueGrid } from "@/components/natex/page";
 import { MetricTile } from "@/components/natex/metric-tile";
 import { DataTable, MonoCell, type Column } from "@/components/natex/data-table";
+import { TabStrip, useTabParam } from "@/components/natex/tab-strip";
 import { dateTime, since } from "@/lib/format";
 import { useAuth } from "@/components/auth-provider";
 import { BagStatusBadge } from "./bagging";
-import { useBag, useBagReceive, useInboundBags, useTransportCounts } from "@/queries/transport";
+import { useBag, useBagReceive, useBags, useInboundBags, useTransportCounts } from "@/queries/transport";
 
 /**
  * Inbound bags — the two-party hub receipt (§7).
@@ -46,6 +48,10 @@ interface InboundRow {
   sealedAt: Date | string | null;
 }
 
+interface HistoryRow extends InboundRow {
+  receivedAt: Date | string | null;
+}
+
 const SEAL_OUTLINE_GRADIENTS = [
   "from-emerald-400 via-cyan-400 to-blue-500",
   "from-amber-400 via-rose-400 to-violet-500",
@@ -62,6 +68,10 @@ export default function OpsInbound() {
   const [releasedBy, setReleasedBy] = React.useState("");
   const [receivedBy, setReceivedBy] = React.useState(session?.user.name ?? "");
   const [inboundSearch, setInboundSearch] = React.useState("");
+  const [historySearch, setHistorySearch] = React.useState("");
+  const [historyStatus, setHistoryStatus] = React.useState<"all" | "received" | "reconciled">("all");
+  const [historyBagId, setHistoryBagId] = React.useState<string | null>(null);
+  const [historyParcelSearch, setHistoryParcelSearch] = React.useState("");
   const [result, setResult] = React.useState<ReceiptResult | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [viewCleared, setViewCleared] = React.useState(false);
@@ -71,8 +81,12 @@ export default function OpsInbound() {
 
   const counts = useTransportCounts();
   const inbound = useInboundBags();
+  const historyBags = useBags(["received", "reconciled"]);
   const bag = useBag(bagId);
+  const historyBag = useBag(historyBagId);
   const detail = bag.data ?? null;
+  const historyDetail = historyBag.data ?? null;
+  const [activeTab, setActiveTab] = useTabParam("tab", ["queue", "history"] as const, "queue");
 
   const scanned = React.useMemo(
     () =>
@@ -150,6 +164,31 @@ export default function OpsInbound() {
     );
   }, [inboundSearch, rows, viewCleared]);
   const manifest = (detail?.items ?? []).filter((i) => !i.removedAt);
+  const historyRows = (historyBags.data ?? []) as unknown as HistoryRow[];
+  const visibleHistoryRows = React.useMemo(() => {
+    const term = historySearch.trim().toLowerCase();
+    return historyRows.filter((row) => {
+      if (historyStatus !== "all" && row.status !== historyStatus) return false;
+      if (!term) return true;
+      return [row.code, row.sealNumber, row.tripCode, row.originHubName, row.destHubName, row.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term));
+    });
+  }, [historyRows, historySearch, historyStatus]);
+  const historyManifest = React.useMemo(() => {
+    const term = historyParcelSearch.trim().toLowerCase();
+    return (historyDetail?.items ?? []).filter((item) =>
+      !item.removedAt && (!term || item.awb.toLowerCase().includes(term)),
+    );
+  }, [historyDetail?.items, historyParcelSearch]);
+  const historyColumns: Column<HistoryRow>[] = [
+    { key: "seal", header: "Seal number", width: "w-[140px]", cell: (r) => <MonoCell>{r.sealNumber ?? "—"}</MonoCell> },
+    { key: "from", header: "From", cell: (r) => r.originHubName },
+    { key: "trip", header: "Trip", width: "w-[140px]", cell: (r) => <MonoCell>{r.tripCode ?? "—"}</MonoCell> },
+    { key: "parcels", header: "Parcels", width: "w-[90px]", align: "right", cell: (r) => <MonoCell>{r.itemCount}</MonoCell> },
+    { key: "received", header: "Received", width: "w-[150px]", cell: (r) => <span className="text-muted-foreground">{dateTime(r.receivedAt)}</span> },
+    { key: "status", header: "Status", width: "w-[120px]", cell: (r) => <BagStatusBadge status={r.status} /> },
+  ];
   const sealDisagrees =
     Boolean(seal.trim()) &&
     Boolean(detail?.bag.sealNumber) &&
@@ -184,7 +223,14 @@ export default function OpsInbound() {
         />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <TabStrip
+        label="Inbound bags views"
+        tabs={[{ id: "queue" as const, label: "Inbound queue", badge: rows.length }, { id: "history" as const, label: "History", badge: historyRows.length }]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
+
+      {activeTab === "queue" ? <div id="panel-queue" role="tabpanel" aria-labelledby="tab-queue" className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card
             title="Expected at your hub"
@@ -432,7 +478,47 @@ export default function OpsInbound() {
             <SuccessNote>Receipt recorded against the bag and every parcel in it.</SuccessNote>
           ) : null}
         </div>
-      </div>
+      </div> : <div id="panel-history" role="tabpanel" aria-labelledby="tab-history" className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <Card title="Inbound history" description="Received and reconciled bags at your hub. Select a bag to view its parcels." bodyClassName="p-0">
+          <DataTable
+            columns={historyColumns}
+            rows={visibleHistoryRows}
+            rowKey={(r) => r.id}
+            loading={historyBags.isLoading}
+            error={historyBags.error ? "Inbound history is unavailable right now." : null}
+            filters={<>
+              <Field label="Search history" className="min-w-[240px] flex-1">
+                <Input value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} placeholder="Seal, trip or origin hub" aria-label="Search inbound history" />
+              </Field>
+              <Field label="Status" className="w-[170px]">
+                <Select value={historyStatus} onChange={(e) => setHistoryStatus(e.target.value as typeof historyStatus)} aria-label="Filter inbound history by status">
+                  <option value="all">All statuses</option>
+                  <option value="received">Received</option>
+                  <option value="reconciled">Reconciled</option>
+                </Select>
+              </Field>
+            </>}
+            emptyTitle={historySearch.trim() || historyStatus !== "all" ? "No matching historical bags" : "No inbound history"}
+            emptyDescription="Received and reconciled bags will appear here after a hub receipt is recorded."
+            onRowClick={(row) => { setHistoryBagId(row.id); setHistoryParcelSearch(""); }}
+            rowClassName={(row) => row.id === historyBagId ? "bg-brand/8" : undefined}
+            className="rounded-none border-0"
+          />
+        </Card>
+
+        <div className="flex flex-col gap-4">
+          {historyDetail ? <Card title={`Parcels in ${historyDetail.bag.sealNumber ?? "historical bag"}`} description={`${historyDetail.originHubName} → ${historyDetail.destHubName}${historyDetail.trip?.code ? ` · ${historyDetail.trip.code}` : ""}`} bodyClassName="p-0">
+            <div className="border-b border-border px-5 py-3">
+              <Field label="Search parcels">
+                <Input value={historyParcelSearch} onChange={(e) => setHistoryParcelSearch(e.target.value)} placeholder="AWB" aria-label="Search parcels in historical bag" />
+              </Field>
+            </div>
+            <ul className="divide-y divide-border">
+              {historyManifest.length === 0 ? <li className="px-5 py-5 text-[13px] text-muted-foreground">{historyParcelSearch.trim() ? "No matching parcels." : "No parcels recorded in this bag."}</li> : historyManifest.map((item) => <li key={item.id} className="flex items-center gap-3 px-5 py-3"><MonoCell>{item.awb}</MonoCell><span className="ml-auto text-[12px] text-muted-foreground">{dateTime(item.scannedAt)}</span></li>)}
+            </ul>
+          </Card> : <Card title="No historical bag selected"><p className="text-[13px] leading-relaxed text-muted-foreground">Select a received or reconciled bag to list its parcels.</p></Card>}
+        </div>
+      </div>}
     </Page>
   );
 }
