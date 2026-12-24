@@ -68,6 +68,8 @@ export default function OpsBagging() {
   const [activeBagId, setActiveBagId] = React.useState<string | null>(null);
   const [destHubId, setDestHubId] = React.useState("");
   const [scanText, setScanText] = React.useState("");
+  const [readySearch, setReadySearch] = React.useState("");
+  const [bagSearch, setBagSearch] = React.useState("");
   const [sealNumber, setSealNumber] = React.useState("");
   const [breakReason, setBreakReason] = React.useState("");
   const [scanResult, setScanResult] = React.useState<ScanResult | null>(null);
@@ -82,6 +84,24 @@ export default function OpsBagging() {
 
   const detail = bag.data ?? null;
   const bagsAtYourHub = (bags.data ?? []).filter((row) => row.status === "open" || row.status === "sealed");
+  const readyRows = React.useMemo(() => {
+    const term = readySearch.trim().toLowerCase();
+    if (!term) return baggable.data ?? [];
+    return (baggable.data ?? []).filter((row) =>
+      [row.awb, row.consigneeName, row.destinationBranchName, row.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term)),
+    );
+  }, [baggable.data, readySearch]);
+  const visibleBags = React.useMemo(() => {
+    const term = bagSearch.trim().toLowerCase();
+    if (!term) return bagsAtYourHub;
+    return bagsAtYourHub.filter((row) =>
+      [row.code, row.sealNumber, row.destHubName, row.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term)),
+    );
+  }, [bagSearch, bagsAtYourHub]);
 
   const awbs = React.useMemo(
     () =>
@@ -354,12 +374,22 @@ export default function OpsBagging() {
           >
             <DataTable
               columns={baggableColumns}
-              rows={baggable.data ?? []}
+              rows={readyRows}
               rowKey={(r) => r.id}
               loading={baggable.isLoading}
               error={baggable.error ? "The ready-to-bag list is unavailable right now." : null}
-              emptyTitle="Nothing is waiting to be bagged"
-              emptyDescription="Parcels appear here once they are received at this hub and are not already inside an open, sealed or in-transit bag."
+              filters={
+                <Field label="Search ready parcels" className="min-w-[240px] flex-1">
+                  <Input
+                    value={readySearch}
+                    onChange={(e) => setReadySearch(e.target.value)}
+                    placeholder="AWB, consignee or destination"
+                    aria-label="Search ready parcels"
+                  />
+                </Field>
+              }
+              emptyTitle={readySearch.trim() ? "No matching ready parcels" : "Nothing is waiting to be bagged"}
+              emptyDescription={readySearch.trim() ? "Try another tracking number, consignee or destination." : "Parcels appear here once they are received at this hub and are not already inside an open, sealed or in-transit bag."}
               onRowClick={(r) =>
                 setScanText((current) =>
                   current.includes(r.awb) ? current : `${current}${current ? "\n" : ""}${r.awb}`,
@@ -506,15 +536,25 @@ export default function OpsBagging() {
             description="Open and sealed bags only; inbounded bags are hidden. Click one to work on it."
             bodyClassName="p-0"
           >
+            <div className="border-b border-border px-5 py-3">
+              <Field label="Search bags">
+                <Input
+                  value={bagSearch}
+                  onChange={(e) => setBagSearch(e.target.value)}
+                  placeholder="Seal, bag code or destination"
+                  aria-label="Search bags at your hub"
+                />
+              </Field>
+            </div>
             <ul className="divide-y divide-border">
               {bags.isLoading ? (
                 <li className="px-5 py-4 text-[13px] text-muted-foreground">Loading…</li>
-              ) : bagsAtYourHub.length === 0 ? (
+              ) : visibleBags.length === 0 ? (
                 <li className="px-5 py-5 text-[13px] text-muted-foreground">
-                  No bag is being built here. Open one above.
+                  {bagSearch.trim() ? "No matching bags." : "No bag is being built here. Open one above."}
                 </li>
               ) : (
-                bagsAtYourHub.map((b) => (
+                visibleBags.map((b) => (
                   <li key={b.id}>
                     <button
                       type="button"

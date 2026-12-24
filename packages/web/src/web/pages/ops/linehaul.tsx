@@ -99,6 +99,7 @@ export default function OpsLinehaul() {
   const [destHubId, setDestHubId] = React.useState("");
   const [route, setRoute] = React.useState("");
   const [bagToLoad, setBagToLoad] = React.useState("");
+  const [tripSearch, setTripSearch] = React.useState("");
   const [notice, setNotice] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [viewCleared, setViewCleared] = React.useState(false);
@@ -243,7 +244,16 @@ export default function OpsLinehaul() {
   ];
 
   const trips = (board.data?.trips ?? []) as unknown as TripRow[];
-  const visibleTrips = viewCleared ? [] : trips;
+  const visibleTrips = React.useMemo(() => {
+    if (viewCleared) return [];
+    const term = tripSearch.trim().toLowerCase();
+    if (!term) return trips;
+    return trips.filter((row) =>
+      [row.code, row.vehicleRegistration, row.route, row.originHubName, row.destHubName, row.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term)),
+    );
+  }, [tripSearch, trips, viewCleared]);
 
   return (
     <Page
@@ -282,8 +292,18 @@ export default function OpsLinehaul() {
             rowKey={(r) => r.id}
             loading={board.isLoading}
             error={board.error ? "The Transit board is unavailable right now." : null}
-            emptyTitle={viewCleared ? "Transit view cleared" : "No Transit trips"}
-            emptyDescription={viewCleared ? "Records are preserved. Select Restore view to show them again." : "Create a trip on the right, then load this hub's sealed bags onto it."}
+            filters={
+              <Field label="Search Transit" className="min-w-[260px] flex-1">
+                <Input
+                  value={tripSearch}
+                  onChange={(e) => setTripSearch(e.target.value)}
+                  placeholder="Trip, vehicle, route or hub"
+                  aria-label="Search Transit trips"
+                />
+              </Field>
+            }
+            emptyTitle={viewCleared ? "Transit view cleared" : tripSearch.trim() ? "No matching Transit trips" : "No Transit trips"}
+            emptyDescription={viewCleared ? "Records are preserved. Select Restore view to show them again." : tripSearch.trim() ? "Try another trip code, vehicle, route or hub." : "Create a trip on the right, then load this hub's sealed bags onto it."}
             onRowClick={(r) => {
               setOpenTripId(r.id);
               setProblem(null);

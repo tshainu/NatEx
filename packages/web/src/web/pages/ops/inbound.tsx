@@ -61,6 +61,7 @@ export default function OpsInbound() {
   const [seal, setSeal] = React.useState("");
   const [releasedBy, setReleasedBy] = React.useState("");
   const [receivedBy, setReceivedBy] = React.useState(session?.user.name ?? "");
+  const [inboundSearch, setInboundSearch] = React.useState("");
   const [result, setResult] = React.useState<ReceiptResult | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [viewCleared, setViewCleared] = React.useState(false);
@@ -138,7 +139,16 @@ export default function OpsInbound() {
   ];
 
   const rows = (inbound.data ?? []) as unknown as InboundRow[];
-  const visibleRows = viewCleared ? [] : rows;
+  const visibleRows = React.useMemo(() => {
+    if (viewCleared) return [];
+    const term = inboundSearch.trim().toLowerCase();
+    if (!term) return rows;
+    return rows.filter((row) =>
+      [row.code, row.sealNumber, row.tripCode, row.originHubName, row.destHubName, row.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term)),
+    );
+  }, [inboundSearch, rows, viewCleared]);
   const manifest = (detail?.items ?? []).filter((i) => !i.removedAt);
   const sealDisagrees =
     Boolean(seal.trim()) &&
@@ -187,8 +197,18 @@ export default function OpsInbound() {
               rowKey={(r) => r.id}
               loading={inbound.isLoading}
               error={inbound.error ? "The inbound queue is unavailable right now." : null}
-              emptyTitle={viewCleared ? "Inbound view cleared" : "Nothing inbound"}
-              emptyDescription={viewCleared ? "Records are preserved. Select Restore view to show them again." : "Bags appear here once the origin hub seals them and despatches the Transit trip carrying them to you."}
+              filters={
+                <Field label="Search inbound bags" className="min-w-[260px] flex-1">
+                  <Input
+                    value={inboundSearch}
+                    onChange={(e) => setInboundSearch(e.target.value)}
+                    placeholder="Seal, trip or origin hub"
+                    aria-label="Search inbound bags"
+                  />
+                </Field>
+              }
+              emptyTitle={viewCleared ? "Inbound view cleared" : inboundSearch.trim() ? "No matching inbound bags" : "Nothing inbound"}
+              emptyDescription={viewCleared ? "Records are preserved. Select Restore view to show them again." : inboundSearch.trim() ? "Try another seal, trip or origin hub." : "Bags appear here once the origin hub seals them and despatches the Transit trip carrying them to you."}
               onRowClick={(r) => {
                 setBagId(r.id);
                 setResult(null);
