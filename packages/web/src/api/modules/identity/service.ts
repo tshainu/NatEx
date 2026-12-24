@@ -936,6 +936,16 @@ export async function registerPushToken(userId: string, token: string | null): P
   return { registered: Boolean(token?.trim()) };
 }
 
+/** Worker-only read: jobs use the token current at send time. */
+export async function pushTokenForUser(userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ pushToken: user.pushToken })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  return row?.pushToken ?? null;
+}
+
 /** Validate a merchant's default pickup rider against both role and branch. */
 export async function isActiveRiderInBranch(userId: string, branchId: string): Promise<boolean> {
   const [row] = await db

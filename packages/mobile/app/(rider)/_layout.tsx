@@ -6,6 +6,7 @@ import { AnimatedWaveTabBar } from "../../components/natex/animated-wave-tab-bar
 import { useColors } from "../../hooks/use-colors";
 import { useOutboxDriver, useReasonCodes, useRiderRun } from "../../hooks/use-rider-run";
 import { useEffect } from "react";
+import { AppState } from "react-native";
 import { RiderDrawerProvider } from "../../components/natex/rider-drawer";
 import { useAuth } from "../../lib/auth";
 import { registerRiderPushNotifications } from "../../lib/push-notifications";
@@ -29,7 +30,12 @@ function OutboxDriver() {
 function PushRegistration() {
   const { role, session } = useAuth();
   useEffect(() => {
-    if (role === "rider" && session?.user.id) void registerRiderPushNotifications();
+    if (role !== "rider" || !session?.user.id) return;
+    void registerRiderPushNotifications();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void registerRiderPushNotifications();
+    });
+    return () => subscription.remove();
   }, [role, session?.user.id]);
   return null;
 }

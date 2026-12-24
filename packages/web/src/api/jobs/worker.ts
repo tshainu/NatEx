@@ -15,6 +15,7 @@ import {
 import * as deliveryNdrService from "../modules/delivery/ndr";
 import * as deliveryRetryService from "../modules/delivery/service";
 import * as notifications from "../modules/notifications/service";
+import * as identityService from "../modules/identity/service";
 import type { NotifyInput } from "../modules/notifications/service";
 import * as alerts from "../modules/cod/alerts";
 import * as merchantsService from "../modules/merchants/service";
@@ -339,7 +340,12 @@ async function handle(topic: string, payloadJson: string): Promise<void> {
      * retry is auditable rather than silent.
      */
     case "notify.dispatch": {
-      const p = parse<NotifyInput>(payloadJson);
+      const queued = parse<NotifyInput>(payloadJson);
+      // Resolve the current token because booking may happen before the Rider
+      // app finishes registering its token.
+      const p: NotifyInput = queued.toUserId
+        ? { ...queued, pushToken: await identityService.pushTokenForUser(queued.toUserId) }
+        : queued;
       const res = await notifications.dispatch(p);
       if (!res.delivered) {
         const why = res.attempts

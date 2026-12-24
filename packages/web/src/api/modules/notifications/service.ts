@@ -174,7 +174,8 @@ export const DEFAULT_TEMPLATES: {
     name: "Merchant parcel ready for pickup",
     description: "Sent to the preferred branch/hub Rider when a merchant books a new parcel for collection.",
     audience: "rider",
-    channelOrder: "whatsapp,push",
+    // Rider pickup is an operational alert and must reach the Rider app.
+    channelOrder: "push",
     bodyWhatsapp:
       "New pickup for {{merchantName}}. tracking number {{awb}} is on manifest {{manifestCode}} for {{pickupDate}}. Open the Rider app for the pickup address, scan the parcel, and confirm handover.",
     bodySms:
@@ -481,8 +482,7 @@ async function sendWhatsapp(to: string, body: string): Promise<ChannelResult> {
 
 /**
  * Expo push. Skips when the recipient has no push token — a consignee never
- * has one (they do not install a courier app), which is precisely why §9 puts
- * push last rather than first.
+ * has one (they do not install a courier app).
  */
 async function sendPush(
   pushToken: string | null,
@@ -509,7 +509,23 @@ async function sendPush(
     });
     const raw = await res.text();
     if (!res.ok) return { state: "failed", reason: `Push ${res.status}: ${raw.slice(0, 200)}` };
-    return { state: "sent", providerRef: null };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { state: "failed", reason: "Expo push returned a non-JSON response." };
+    }
+    const data = parsed && typeof parsed === "object" && "data" in parsed
+      ? (parsed as { data?: unknown }).data
+      : undefined;
+    const ticket = data && typeof data === "object"
+      ? data as { status?: string; id?: string; message?: string; details?: { error?: string } }
+      : null;
+    if (!ticket || ticket.status !== "ok") {
+      const detail = ticket?.details?.error ?? ticket?.message ?? "Expo rejected the push ticket.";
+      return { state: "failed", reason: detail };
+    }
+    return { state: "sent", providerRef: ticket.id ?? null };
   } catch (err) {
     return {
       state: "failed",
@@ -573,7 +589,12 @@ export async function dispatch(input: NotifyInput): Promise<NotifyResult> {
     return { groupId, delivered: true, channel: null, attempts };
   }
 
-  const ladder = template!.channelOrder
+  // Enforce push for this rider alert even on databases seeded with the old
+  // WhatsApp-first template value.
+  const channelOrder = template!.key === "pickup.rider_parcel_assigned"
+    ? "push"
+    : template!.channelOrder;
+  const ladder = channelOrder
     .split(",")
     .map((c) => c.trim() as Channel)
     .filter((c) => CHANNELS.includes(c));

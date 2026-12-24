@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import { client } from "./api";
 
 let handlerConfigured = false;
+let registrationInFlight: Promise<void> | null = null;
 
 function configureNotificationHandler() {
   if (handlerConfigured) return;
@@ -23,6 +24,14 @@ function configureNotificationHandler() {
 }
 
 export async function registerRiderPushNotifications(): Promise<void> {
+  if (registrationInFlight) return registrationInFlight;
+  registrationInFlight = registerRiderPushNotificationsOnce().finally(() => {
+    registrationInFlight = null;
+  });
+  return registrationInFlight;
+}
+
+async function registerRiderPushNotificationsOnce(): Promise<void> {
   try {
     if (Platform.OS === "web") return;
     configureNotificationHandler();
@@ -44,6 +53,7 @@ export async function registerRiderPushNotifications(): Promise<void> {
     const token = (await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)).data;
     if (token) await client.identity.registerPushToken({ token });
   } catch {
-    // A missing native module, denied permission, or offline API must not crash startup.
+    // A missing native module, denied permission, or offline API must not crash
+    // startup. The rider layout retries this when the app becomes active.
   }
 }
