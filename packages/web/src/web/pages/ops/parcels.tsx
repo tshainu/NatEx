@@ -289,7 +289,7 @@ export default function OpsParcels() {
           total: list.data?.total ?? 0,
           onPageChange: setPage,
         }}
-        className="min-h-0 flex-1"
+        className="min-h-[760px] flex-1"
       />
       <ParcelDrawer awb={openAwb} onOpenChange={(open) => !open && setOpenAwb(null)} />
     </Page>
