@@ -197,6 +197,7 @@ export default function OpsParcels() {
         loading={list.isLoading}
         error={list.error ? apiMessage(list.error, "The parcel register is unavailable.") : null}
         onRowClick={(r) => setOpenAwb(r.awb)}
+        dense
         emptyTitle="No parcel matches these filters"
         emptyDescription="Clear the status or merchant filter, or widen the search — it matches tracking number, consignee name and consignee phone only."
         filters={
