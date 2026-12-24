@@ -374,16 +374,11 @@ export async function editAtOriginHub(
   if (!row) errors.notFound(`Parcel ${input.awbOrId}`);
   await assertReadable(row!, actor);
   const merchantEdit = actor.role === "merchant";
-  const editableStatuses = ["Booked", "PickedUp", "AtOriginHub"] as const;
-  const requiredStatus = row!.status;
-  if (row!.status !== requiredStatus) {
+  const merchantEditableStatuses = ["Booked", "AtOriginHub"] as const;
+  const operationsEditableStatuses = ["Booked", "PickedUp", "AtOriginHub"] as const;
+  const editableStatuses = merchantEdit ? merchantEditableStatuses : operationsEditableStatuses;
+  if (!editableStatuses.includes(row!.status as (typeof editableStatuses)[number])) {
     errors.conflict(merchantEdit ? "Only Booked or At Origin Hub parcels can be edited by the merchant." : "Only parcels before bagging can be edited.", {
-      awb: row!.awb,
-      currentStatus: row!.status,
-    });
-  }
-  if (!merchantEdit && !editableStatuses.includes(row!.status as (typeof editableStatuses)[number])) {
-    errors.conflict("Only parcels before bagging can be edited.", {
       awb: row!.awb,
       currentStatus: row!.status,
     });
@@ -422,7 +417,7 @@ export async function editAtOriginHub(
       destZoneId: input.destZoneId?.trim() || null,
       updatedAt: now,
     })
-    .where(and(eq(parcel.id, row!.id), eq(parcel.status, requiredStatus)));
+    .where(and(eq(parcel.id, row!.id), eq(parcel.status, row!.status)));
   const updated = Array.isArray(updateResult)
     ? updateResult[0]
     : Number(updateResult?.affectedRows ?? 0) > 0

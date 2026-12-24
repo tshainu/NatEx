@@ -20,9 +20,10 @@ import { KeyValue, KeyValueGrid, ErrorNote } from "./page";
 import { statusColour } from "@/lib/status";
 import { ulid } from "@/lib/ulid";
 import { AddressFields } from "./address-fields";
-import { EMPTY_ADDRESS, addressPartsFromLegacy, formatAddress, isCompleteAddress, type AddressParts } from "@/lib/address";
+import { EMPTY_ADDRESS, addressPartsFromLegacy, formatAddress, type AddressParts } from "@/lib/address";
 import { renderAddressLabel } from "@/pages/ops/address-label-print";
 import { closeCounterReceiptWindow, openCounterReceiptWindow, printCounterReceiptWindow, type ReceiptPrintWindow } from "@/pages/ops/counter-print";
+import { useAuth } from "@/components/auth-provider";
 
 interface EditForm {
   weightKg: string;
@@ -69,6 +70,7 @@ export function ParcelDrawer({
   awb: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { role } = useAuth();
   const queryClient = useQueryClient();
   const [notes, setNotes] = React.useState("");
   const [pendingTo, setPendingTo] = React.useState<string | null>(null);
@@ -149,18 +151,29 @@ export function ParcelDrawer({
   const editOriginDistrict = editForm.originAddress.district;
   const editDestinationDistrict = editForm.destAddress.district;
   const editRateQuote = useQuery({
-    ...orpc.rateCards.quoteForMerchant.queryOptions({
-      input: {
-        merchantId: parcel?.merchantId ?? "_",
-        band: editOriginDistrict && editDestinationDistrict && editOriginDistrict === editDestinationDistrict ? "local" : "outstation",
-        weightGrams: Number.isSafeInteger(editWeightGrams) && editWeightGrams > 0 ? editWeightGrams : 1,
-        lengthCm: Number.isFinite(editLengthCm) && editLengthCm > 0 ? editLengthCm : null,
-        widthCm: Number.isFinite(editWidthCm) && editWidthCm > 0 ? editWidthCm : null,
-        heightCm: Number.isFinite(editHeightCm) && editHeightCm > 0 ? editHeightCm : null,
-        requested: [],
-      },
-    }),
-    enabled: editOpen && Boolean(parcel?.merchantId && editOriginDistrict && editDestinationDistrict && editWeightGrams > 0),
+    ...(role === "merchant"
+      ? orpc.rateCards.merchantQuote.queryOptions({
+          input: {
+            band: editOriginDistrict && editDestinationDistrict && editOriginDistrict === editDestinationDistrict ? "local" : "outstation",
+            weightGrams: Number.isSafeInteger(editWeightGrams) && editWeightGrams > 0 ? editWeightGrams : 1,
+            lengthCm: Number.isFinite(editLengthCm) && editLengthCm > 0 ? editLengthCm : null,
+            widthCm: Number.isFinite(editWidthCm) && editWidthCm > 0 ? editWidthCm : null,
+            heightCm: Number.isFinite(editHeightCm) && editHeightCm > 0 ? editHeightCm : null,
+            requested: [],
+          },
+        })
+      : orpc.rateCards.quoteForMerchant.queryOptions({
+          input: {
+            merchantId: parcel?.merchantId ?? "_",
+            band: editOriginDistrict && editDestinationDistrict && editOriginDistrict === editDestinationDistrict ? "local" : "outstation",
+            weightGrams: Number.isSafeInteger(editWeightGrams) && editWeightGrams > 0 ? editWeightGrams : 1,
+            lengthCm: Number.isFinite(editLengthCm) && editLengthCm > 0 ? editLengthCm : null,
+            widthCm: Number.isFinite(editWidthCm) && editWidthCm > 0 ? editWidthCm : null,
+            heightCm: Number.isFinite(editHeightCm) && editHeightCm > 0 ? editHeightCm : null,
+            requested: [],
+          },
+        })),
+    enabled: editOpen && Boolean((role === "merchant" || parcel?.merchantId) && editOriginDistrict && editDestinationDistrict && editWeightGrams > 0),
     staleTime: 30_000,
     retry: false,
   });
@@ -218,7 +231,7 @@ export function ParcelDrawer({
 
   const editValid = Boolean(
     parcel &&
-    (parcel.status === "Booked" || parcel.status === "PickedUp" || parcel.status === "AtOriginHub") &&
+    (parcel.status === "Booked" || parcel.status === "AtOriginHub") &&
     Number.isFinite(Number(editForm.weightKg)) &&
     Number(editForm.weightKg) > 0 &&
     Number.isFinite(Number(editForm.declaredValue)) &&
@@ -228,10 +241,10 @@ export function ParcelDrawer({
     Number.isFinite(Number(editForm.additionalAmount)) &&
     Number(editForm.additionalAmount) >= 0 &&
     (Number(editForm.additionalAmount) === 0 || editForm.additionalAmountReason.trim().length >= 3) &&
-    isCompleteAddress(editForm.originAddress) &&
+    formatAddress(editForm.originAddress).trim().length >= 4 &&
     editForm.consigneeName.trim().length >= 2 &&
     editForm.consigneePhone.trim().length >= 9 &&
-    isCompleteAddress(editForm.destAddress),
+    formatAddress(editForm.destAddress).trim().length >= 4,
   );
 
   const reprintAddressLabel = () => {
