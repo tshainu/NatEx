@@ -251,7 +251,7 @@ export interface ParcelDetail {
   commandable: ParcelStatus[];
   /** Explains why a sender-branch user may track this parcel but cannot mutate it. */
   readOnlyReason: string | null;
-  /** True only for a merchant editing its own Booked parcel or operations editing before Bagged. */
+  /** True only for a merchant editing its own pre-bag parcel or operations editing before Bagged. */
   canEditAtOriginHub?: boolean;
 }
 
@@ -312,7 +312,7 @@ export async function getParcelDetail(
   }));
 
   const next = legalNext(row!.status as ParcelStatus);
-  const merchantBooked = scope.role === "merchant" && row!.status === "Booked"
+  const merchantBooked = scope.role === "merchant" && ["Booked", "AtOriginHub"].includes(row!.status)
     ? await wasBookedByMerchant(row!.id)
     : false;
   return {
@@ -352,8 +352,8 @@ export interface EditAtOriginHubInput {
 }
 
 /**
- * A merchant may correct its own merchant-booked consignment only while it is
- * still Booked. Operations may correct a booking before it is Bagged, while it
+ * A merchant may correct its own merchant-booked consignment while it is still
+ * Booked or at the Origin Hub. Operations may correct a booking before it is Bagged, while it
  * remains within their authorized branch scope. AWB, merchant, branch and
  * status remain immutable here and Bagged or later states are refused.
  */
@@ -375,9 +375,9 @@ export async function editAtOriginHub(
   await assertReadable(row!, actor);
   const merchantEdit = actor.role === "merchant";
   const editableStatuses = ["Booked", "PickedUp", "AtOriginHub"] as const;
-  const requiredStatus = merchantEdit ? "Booked" : row!.status;
+  const requiredStatus = row!.status;
   if (row!.status !== requiredStatus) {
-    errors.conflict(merchantEdit ? "Only Booked parcels can be edited by the merchant." : "Only parcels before bagging can be edited.", {
+    errors.conflict(merchantEdit ? "Only Booked or At Origin Hub parcels can be edited by the merchant." : "Only parcels before bagging can be edited.", {
       awb: row!.awb,
       currentStatus: row!.status,
     });
