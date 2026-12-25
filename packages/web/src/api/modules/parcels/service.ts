@@ -882,7 +882,9 @@ export async function parcelSummary(scope: Principal, now: Date = new Date()): P
 }
 
 /** Colombo calendar day of a unix-seconds column, in SQL (fixed +05:30, §9). */
-const colomboDay = (column: unknown) => sql<string>`date(${column} + 19800, 'unixepoch')`;
+const colomboDay = (column: unknown) => process.env.DATABASE_DRIVER === "mysql"
+  ? sql<string>`date(from_unixtime(${column} + 19800))`
+  : sql<string>`date(${column} + 19800, 'unixepoch')`;
 
 export interface TrendDay {
   /** YYYY-MM-DD, Asia/Colombo. */

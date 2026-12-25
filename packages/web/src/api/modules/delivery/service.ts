@@ -2058,6 +2058,8 @@ export interface RecordDeliveryInput {
   /** Client-minted ULID so an offline replay dedupes (§7). */
   clientId?: string | null;
   clientTs?: Date | null;
+  /** Internal-only authorization supplied by the NOS Console service. */
+  manualConsole?: boolean;
 }
 
 export interface RecordDeliveryResult {
@@ -2173,7 +2175,11 @@ export async function recordDelivery(
   }
   const receiverPhone = normaliseReceiverPhone(input.receiverPhone);
   if (!receiverPhone) errors.badRequest("Enter a valid Sri Lankan receiver mobile number.");
-  const riderSignatureOnly = actor.role === "rider";
+  // The NOS Console is an explicitly authorized desk-delivery workflow. It may
+  // record a signature POD without a runsheet, but it still goes through this
+  // function so COD, freight, attempt, POD and transition invariants remain in
+  // force. No public route can set manualConsole.
+  const riderSignatureOnly = actor.role === "rider" || input.manualConsole === true;
   if (
     (input.receiverNicLast4 != null && !/^\d{4}$/.test(input.receiverNicLast4)) ||
     (!riderSignatureOnly && !input.receiverNicLast4)

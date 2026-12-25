@@ -59,12 +59,12 @@ export default function AdminDatabase() {
 
   return (
     <Page
-      title="Database"
+      title="Backup Database"
       description="Controlled, logical backups for disaster recovery. This screen is restricted to NOS administrators; downloads contain sensitive business data and must be stored securely."
       actions={
         <Button onClick={() => setConfirmOpen(true)} disabled={download.isPending}>
           <Download aria-hidden />
-          Download complete backup
+          Backup current database
         </Button>
       }
     >

@@ -146,7 +146,8 @@ const ULTIMATE_ADMIN: PortalConfig = {
 const NOS_CONSOLE_NAV: NavItem[] = [
   { label: "Audit log", to: "/admin/audit" },
   { label: "System monitor", to: "/admin/monitor" },
-  { label: "Database", to: "/admin/database" },
+  { label: "Backup Database", to: "/admin/database" },
+  { label: "Manual Status Change", to: "/admin/manual-status" },
 ];
 
 /**
@@ -162,6 +163,7 @@ const ADMIN_ONLY_PATHS = [
   "/admin/audit",
   "/admin/monitor",
   "/admin/database",
+  "/admin/manual-status",
 ];
 
 /** The whole-company view — adminProc server-side, so admin's sidebar only. */

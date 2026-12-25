@@ -54,6 +54,7 @@ import AdminTemplates from "./pages/admin/templates";
 import AdminAudit from "./pages/admin/audit";
 import AdminMonitor from "./pages/admin/monitor";
 import AdminDatabase from "./pages/admin/database";
+import AdminManualStatusChange from "./pages/admin/manual-status-change";
 import AdminAwbBatches from "./pages/admin/awb-batches";
 import AdminSmsPlatform from "./pages/admin/sms-platform";
 import SecurityPage from "./pages/security";
@@ -110,7 +111,7 @@ function Authenticated({ children }: { children: React.ReactNode }) {
   }
 
   const roles = rolesOfUser(session.user);
-  const nosConsoleRoute = ["/admin/audit", "/admin/monitor", "/admin/database"].some((prefix) => location === prefix || location.startsWith(`${prefix}/`));
+  const nosConsoleRoute = ["/admin/audit", "/admin/monitor", "/admin/database", "/admin/manual-status"].some((prefix) => location === prefix || location.startsWith(`${prefix}/`));
   if (nosConsoleRoute && !mayUseNosConsole(session.user)) {
     return <Redirect to={portalForRoles(roles).home} replace />;
   }
@@ -379,6 +380,9 @@ function Routes() {
       </Portal>
       <Portal path="/admin/database">
         <AdminDatabase />
+      </Portal>
+      <Portal path="/admin/manual-status">
+        <AdminManualStatusChange />
       </Portal>
       <Portal path="/admin/awb-batches">
         <AdminAwbBatches />

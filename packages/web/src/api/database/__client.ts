@@ -16,6 +16,9 @@ if (driver === "mysql" && !process.env.MYSQL_URL) {
   throw new Error("MYSQL_URL is required when DATABASE_DRIVER=mysql");
 }
 
+const mysqlUrl = driver === "mysql" ? new URL(process.env.MYSQL_URL!) : null;
+mysqlUrl?.searchParams.set("allowPublicKeyRetrieval", "true");
+
 /**
  * Turso remains the default. MySQL is intentionally opt-in while the
  * compatibility migration is being validated against an isolated database.
@@ -23,7 +26,7 @@ if (driver === "mysql" && !process.env.MYSQL_URL) {
  * must be removed before DATABASE_DRIVER=mysql is enabled in Production.
  */
 export const db: any = driver === "mysql"
-  ? drizzleMysql(mysql.createPool(process.env.MYSQL_URL!), { schema, mode: "default" })
+  ? drizzleMysql(mysql.createPool(mysqlUrl!.toString()), { schema, mode: "default" })
   : drizzleLibsql(createClient({
     url: process.env.DATABASE_URL!,
     authToken: process.env.DATABASE_AUTH_TOKEN,

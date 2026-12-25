@@ -23,6 +23,7 @@ import { hrTimesheets } from "./routes/hr-timesheets";
 import { hrTermination } from "./routes/hr-termination";
 import { hrAttendance } from "./routes/hr-attendance";
 import { audit } from "./routes/audit";
+import { nosConsole } from "./routes/nos-console";
 import { databaseBackup } from "./routes/database-backup";
 import { identity } from "./routes/identity";
 import { identityAdmin } from "./routes/identity-admin";
@@ -91,6 +92,7 @@ export const router = {
   // M5 — admin portal & hardening (§10 M5).
   settings,
   audit,
+  nosConsole,
   databaseBackup,
   monitor,
   // Round 6 — admin company dashboard.
